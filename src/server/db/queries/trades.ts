@@ -10,6 +10,8 @@ import { dayBoundsLocal, periodRange } from "../../../lib/periods";
 import { PAGE_SIZE, type TradeFilters } from "../../trades/filters";
 import { parseSearch } from "../../../lib/search";
 import { journalFloor, SINCE_START } from "../../../lib/journal-start";
+import { BE_TRIGGER_R, GAVE_BACK_R } from "../../../lib/breakeven";
+import { STOP_BE_PCT } from "../../../lib/stop-moves";
 import {
   A_TIER_CRITERIA,
   A_TIER_LABEL,
@@ -84,6 +86,18 @@ export const blankExpr = (col: SQLWrapper) =>
 
 /** Generational with no written thesis (thesisMissing in src/lib/criteria.ts) */
 export const thesisMissingExpr = sql<number>`coalesce(${j.tradeStyle} = 'generational' and ${blankExpr(j.rationale)}, 0)`;
+
+/** stopReachedBE() in SQL: some stop move put the stop within STOP_BE_PCT of entry, or past it on the profit side */
+const stopAtBEExpr = sql`exists (select 1 from ${s.stopMoves} sm where sm.trade_id = ${t.id}
+  and ((${t.avgEntry} - sm.price) / ${t.avgEntry}) * 100 * ${sgn} < ${sql.raw(String(STOP_BE_PCT))})`;
+/** beMissed / gaveBack (src/lib/breakeven.ts), for the Trades filter */
+function mgmtCondition(kind: "be-missed" | "gave-back"): SQL {
+  return kind === "be-missed"
+    ? sql`${t.status} = 'closed' and ${j.maxRReached} >= ${BE_TRIGGER_R} and ${j.stopLoss} is not null
+        and coalesce(${t.avgEntry}, 0) <> 0 and not ${stopAtBEExpr}`
+    : sql`${t.status} = 'closed' and ${j.maxRReached} >= ${GAVE_BACK_R} and ${t.netPnl} < -${band}
+        and not (${j.stopLoss} is not null and coalesce(${t.avgEntry}, 0) <> 0 and ${stopAtBEExpr})`;
+}
 
 const inList = (keys: readonly string[]) => sql`(${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`;
 const jsonHasAny = (col: SQLWrapper, keys: readonly string[]) =>
@@ -209,6 +223,7 @@ function filterConditions(
 ): SQL[] {
   const c: SQL[] = [];
   if (f.tier) c.push(sql`${tierExpr(since)} = ${f.tier}`);
+  if (f.mgmt) c.push(mgmtCondition(f.mgmt));
   if (f.thesis) c.push(sql`${thesisMissingExpr} = 1`);
   if (f.inPrep) c.push(f.inPrep === "unmarked" ? sql`${j.inPrep} is null` : eq(j.inPrep, f.inPrep === "yes"));
   const floor = journalFloor(journalStart, f.period ?? SINCE_START);

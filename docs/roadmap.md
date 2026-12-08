@@ -146,8 +146,13 @@ Personalising the journal to one trading system, item by item, in this order.
    Rules followed Yes as Partial and Process compliant Yes as No until it's written. Warnings next to Trade type, at the
    rationale and in Rules (Edit form) and in the review flow; a "No thesis" badge in the Trades list, a `thesis=missing`
    filter and a CSV column.
-6. Breakeven at 1.5R (only if simple with the stop-move history and max R reached): flag trades that reached +1.5R
-   without the stop at breakeven or better, and winners that closed as losers; both as insights.
+6. ~~Breakeven at 1.5R~~ **done**: from the recorded max R reached (Analysis tab) and the stop-move history (yours and
+   your exchange orders'). "1.5R without breakeven": max R 1.5+ and no stop move ever put the stop within the breakeven
+   band or past entry. "Winners that closed as losers": max R 1+ then a loss outside the breakeven band,
+   with the stop never at breakeven (a breakeven stop-out that only lost its fees doesn't count). Both are
+   insights (shown, like every insight, when the pattern lost money over 3+ trades), a hint on the trade next to Max R
+   reached, and a Trades filter (`mgmt`). Limits: max R reached is typed in by you (none recorded on 8 Dec), and the
+   price path isn't stored, so whether the stop moved before or after 1.5R isn't checked.
 
 Not wanted: automatic sizing checks by trade type, trade source or copy-trading tracking, prop firm drawdown guardrails,
 stop distance checks, anything for on-chain trades.

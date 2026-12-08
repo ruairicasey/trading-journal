@@ -6,15 +6,20 @@ import { GRADES, HTF_TIMEFRAMES, MARKET_CONDITIONS, TIMEFRAMES, TIMEFRAME_CLASSE
 import { MARKET_CONDITION_LABELS, MAX_R_CHOICES, RISK_MULTIPLIERS } from "@/lib/journal-options";
 import { Field, NumberInput, Section, Segmented } from "./fields";
 import type { AnalysisDraft, FormProps } from "./types";
+import { BE_TRIGGER_R, beMissed, GAVE_BACK_R, gaveBack, stopReachedBE } from "@/lib/breakeven";
+import { outcomeOf } from "@/lib/outcome";
 import { ChipMulti, ChipSelect, VocabPicker } from "./vocab-picker";
 
 type Props = Pick<FormProps, "data"> & {
   value: AnalysisDraft;
   onChange: (p: Partial<AnalysisDraft>) => void;
   standardRiskPct: number | null;
+  /** the live stop loss and stop moves (Basic tab), for the breakeven hint */
+  stopLoss: number | null;
+  stopMoves: { time: number; price: number; id?: string }[];
 };
 
-export function AnalysisTab({ data, value: a, onChange, standardRiskPct }: Props) {
+export function AnalysisTab({ data, value: a, onChange, standardRiskPct, stopLoss, stopMoves }: Props) {
   const cats = (kind: string) => data.categories.filter((c) => c.kind === kind);
   const customMaxR = a.maxRReached !== null && !(MAX_R_CHOICES as readonly number[]).includes(a.maxRReached);
   const customMult =
@@ -146,7 +151,26 @@ export function AnalysisTab({ data, value: a, onChange, standardRiskPct }: Props
               </Button>
             </div>
           </Field>
-          <Field label="Max R reached before exit">
+          <Field
+            label="Max R reached before exit"
+            hint={(() => {
+              const t = data.trade;
+              const stopAtBE = stopReachedBE(t.direction, t.avgEntry, stopLoss, stopMoves);
+              if (beMissed(a.maxRReached, stopAtBE))
+                return (
+                  <span className="text-gold-ink" data-testid="be-missed">
+                    Reached {BE_TRIGGER_R}R+ but the stop never moved to breakeven or better.
+                  </span>
+                );
+              if (t.status === "closed" && gaveBack(a.maxRReached, outcomeOf(t.netPnl, t.notionalUsd), stopAtBE))
+                return (
+                  <span className="text-gold-ink" data-testid="gave-back">
+                    Was {GAVE_BACK_R}R+ in profit and closed as a loss.
+                  </span>
+                );
+              return undefined;
+            })()}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <ChipSelect
                 aria-label="Max R reached"

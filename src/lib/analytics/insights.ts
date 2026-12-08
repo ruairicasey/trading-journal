@@ -15,6 +15,7 @@ import { localDateKey } from "../periods";
 import { outcomeOf } from "../outcome";
 import type { AnalyticsTrade } from "./types";
 import { limitBreaches, limitsSet, type LimitScope } from "./limits";
+import { BE_TRIGGER_R, beMissed, GAVE_BACK_R, gaveBack } from "../breakeven";
 
 export const MIN_TRADES = 3;
 /** a bucket rule (worst hour, worst day) needs this many trades in the bucket to be judged */
@@ -33,6 +34,8 @@ export type InsightId =
   | "widened"
   | "rules-broken"
   | "low-grade"
+  | "be-missed"
+  | "gave-back"
   | "limits";
 
 export type Insight = {
@@ -81,6 +84,16 @@ export const INSIGHT_RULES: { id: InsightId; title: string; rule: string }[] = [
   { id: "widened", title: "Widened stops", rule: "You moved the stop further away" },
   { id: "rules-broken", title: "Rules broken", rule: "You marked rules followed as Partial or No, or Yes on a Generational trade with no thesis" },
   { id: "low-grade", title: "C and D setups", rule: "Trades you graded C or D" },
+  {
+    id: "be-missed",
+    title: `${BE_TRIGGER_R}R without breakeven`,
+    rule: `Max R reached ${BE_TRIGGER_R}+ (as recorded) but the stop never moved to breakeven or better`,
+  },
+  {
+    id: "gave-back",
+    title: "Winners that closed as losers",
+    rule: `Max R reached ${GAVE_BACK_R}+ (as recorded), then closed at a loss with the stop never at breakeven`,
+  },
   {
     id: "limits",
     title: "Past your limits",
@@ -321,6 +334,25 @@ export function insights(
       "Setups you graded C or D.",
       "Pass on C and D setups, or size them down.",
       pick((t) => t.grade === "C" || t.grade === "D"),
+      period,
+    ),
+  );
+
+  add(
+    summarise(
+      "be-missed",
+      `Reached ${BE_TRIGGER_R}R or more, but the stop never moved to breakeven or better.`,
+      `At +${BE_TRIGGER_R}R, move the stop to breakeven.`,
+      pick((t) => beMissed(t.maxRReached, t.stopAtBE)),
+      period,
+    ),
+  );
+  add(
+    summarise(
+      "gave-back",
+      `Were ${GAVE_BACK_R}R or more in profit, then closed at a loss without the stop ever at breakeven.`,
+      `Protect open profit: breakeven at +${BE_TRIGGER_R}R, and don't let a winner turn into a loser.`,
+      pick((t) => gaveBack(t.maxRReached, outcomeOf(t.netPnl, t.notionalUsd), t.stopAtBE)),
       period,
     ),
   );

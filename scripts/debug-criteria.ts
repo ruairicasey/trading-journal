@@ -24,6 +24,8 @@ async function main() {
   const { setupBreakdowns } = await import("../src/lib/analytics/setup");
   const { riskBreakdowns } = await import("../src/lib/analytics/risk");
   const { fromFloor } = await import("../src/lib/journal-start");
+  const { BE_TRIGGER_R, beMissed, GAVE_BACK_R, gaveBack } = await import("../src/lib/breakeven");
+  const { outcomeOf } = await import("../src/lib/outcome");
   const db = getDb();
   const pct = (x: number, of: number) => (of === 0 ? "—" : `${((x / of) * 100).toFixed(1)}%`);
 
@@ -65,6 +67,11 @@ async function main() {
           `  ${name.padEnd(20)} ${bd.buckets.map((b) => `${b.label} ${b.n} (${pct(b.n, trades.length)})`).join(" · ")}  adds up ${ok ? "✓" : "✗"}`,
         );
       }
+      const withMax = trades.filter((t) => t.maxRReached != null);
+      const reached = withMax.filter((t) => t.maxRReached! >= BE_TRIGGER_R);
+      console.log(
+        `  breakeven rule       max R recorded ${withMax.length} · reached ${BE_TRIGGER_R}R+ ${reached.length} (with a stop ${reached.filter((t) => t.stopAtBE != null).length}, stop at BE or better ${reached.filter((t) => t.stopAtBE).length}) · missed BE ${trades.filter((t) => beMissed(t.maxRReached, t.stopAtBE)).length} · ${GAVE_BACK_R}R+ then a loss ${trades.filter((t) => gaveBack(t.maxRReached, outcomeOf(t.netPnl, t.notionalUsd), t.stopAtBE)).length}`,
+      );
       const broke = risk["rule-broken"];
       console.log(`  ${"rules broken".padEnd(20)} ${broke.buckets.map((b) => `${b.label} ${b.n}`).join(" · ")} (a trade counts once per rule)`);
     }

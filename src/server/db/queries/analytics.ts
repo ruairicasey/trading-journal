@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AnalyticsTrade } from "../../../lib/analytics/types";
 import { classifyStopMoves } from "../../../lib/stop-moves";
+import { stopReachedBE } from "../../../lib/breakeven";
 import type { DB } from "../client";
 import * as s from "../schema";
 import { blankExpr, criteriaSince, orderTypeExpr, rExpr } from "./trades";
@@ -211,6 +212,7 @@ export async function analyticsTrades(
           stopLoss != null && avgEntry
             ? classifyStopMoves(r.direction, avgEntry, stopLoss, moves.get(r.id) ?? []).cls
             : null,
+        stopAtBE: stopReachedBE(r.direction, avgEntry, stopLoss, moves.get(r.id) ?? []),
       };
     },
   );

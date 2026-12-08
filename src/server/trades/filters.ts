@@ -51,6 +51,8 @@ const FilterSchema = z.object({
   inPrep: z.enum(["yes", "no", "unmarked"]).optional().catch(undefined),
   /** Generational trades with no written thesis */
   thesis: z.enum(["missing"]).optional().catch(undefined),
+  /** breakeven rule (src/lib/breakeven.ts): reached 1.5R without the stop at breakeven, or 1R+ then a loss */
+  mgmt: z.enum(["be-missed", "gave-back"]).optional().catch(undefined),
   period: z.enum(PERIODS).optional().catch(undefined),
   from: date.optional().catch(undefined),
   to: date.optional().catch(undefined),
@@ -95,6 +97,7 @@ export const FILTER_KEYS = [
   "tier",
   "inPrep",
   "thesis",
+  "mgmt",
   "period",
   "from",
   "to",

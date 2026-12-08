@@ -49,6 +49,8 @@ export type AnalyticsTrade = ClosedTrade & {
   inPrep?: boolean | null;
   /** Generational with no written thesis: rulesFollowed / processCompliant above are already gated (gateCompliance) */
   thesisMissing?: boolean;
+  /** a stop move put the stop at breakeven or better (src/lib/breakeven.ts); null without a stop */
+  stopAtBE?: boolean | null;
   /** what you did with the stop (see src/lib/stop-moves.ts); null without a stop loss */
   stopClass: StopClass | null;
 };

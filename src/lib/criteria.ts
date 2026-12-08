@@ -108,6 +108,10 @@ export const SYSTEM_FILTERS = {
   twoR: { label: "2R minimum", options: { yes: "Yes", no: "No" } },
   stopSet: { label: "Stop loss set", options: { yes: "Yes", no: "No" } },
   sizing: { label: "Sizing rules followed", options: { yes: "Yes", no: "No" } },
+  mgmt: {
+    label: "Breakeven rule",
+    options: { "be-missed": "1.5R without breakeven", "gave-back": "Winner closed as loser" },
+  },
   thesis: { label: "Generational thesis", options: { missing: "Missing" } },
   inPrep: { label: "In the prep", options: { yes: "In the prep", no: "Not in prep", unmarked: "Not marked" } },
   tier: {
@@ -122,6 +126,7 @@ export function systemFilterLabel(k: string, v: unknown): string | null {
   if (!(k in SYSTEM_FILTERS)) return null;
   const f = SYSTEM_FILTERS[k as SystemFilterKey];
   const opt = (f.options as Record<string, string>)[String(v)] ?? String(v);
+  if (k === "mgmt") return opt;
   if (k === "thesis") return "No Generational thesis";
   if (k === "inPrep") return v === "unmarked" ? "Prep not marked" : opt;
   if (k === "tier") return v === "a_plus" || v === "a" ? `${opt} setups` : opt;

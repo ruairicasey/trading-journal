@@ -265,6 +265,8 @@ export function TradeForm(props: FormProps) {
           value={draft.analysis}
           onChange={updateAnalysis}
           standardRiskPct={account?.standardRiskPct ?? null}
+          stopLoss={draft.stopLoss}
+          stopMoves={protection.stopMoves}
         />
       </TabsContent>
       <TabsContent value="notes" forceMount className="data-[state=inactive]:hidden">
