@@ -50,6 +50,7 @@ import {
 } from "../../lib/enums";
 import type { RulesCheck } from "../../lib/rules-check";
 import { ENTRY_APPROACHES, ORDER_TYPES, TRADE_STYLES } from "../../lib/criteria";
+import { PREP_STATUSES } from "../../lib/prep";
 
 export {
   ACCOUNT_TYPES,
@@ -612,6 +613,28 @@ export const notes = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("notes_account_date_idx").on(t.accountId, t.date)],
+);
+
+// ─── [U] prep_entries — daily prep (src/lib/prep.ts), one per local day; not tied to an account ───
+export const prepEntries = sqliteTable(
+  "prep_entries",
+  {
+    id: id(),
+    /** local day "YYYY-MM-DD" in your timezone */
+    date: text("date").notNull(),
+    status: text("status", { enum: PREP_STATUSES }).notNull().default("not_started"),
+    htfVwap: text("htf_vwap").notNull().default(""),
+    mtfVwap: text("mtf_vwap").notNull().default(""),
+    htfRange: text("htf_range").notNull().default(""),
+    flow: text("flow").notNull().default(""),
+    aTierSetups: text("a_tier_setups").notNull().default(""),
+    alts: text("alts").notNull().default(""),
+    onChain: text("on_chain").notNull().default(""),
+    alertsDone: integer("alerts_done", { mode: "boolean" }).notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("prep_entries_date_uq").on(t.date)],
 );
 
 export const screenshots = sqliteTable(

@@ -9,7 +9,7 @@ import { OpenTradesBanner } from "@/components/dashboard/open-trades-banner";
 import { PnlCalendar } from "@/components/dashboard/pnl-calendar";
 import { RecentTrades } from "@/components/dashboard/recent-trades";
 import { EmptyState } from "@/components/shell/empty-state";
-import { dayBoundsLocal, periodRange, PERIODS, type Period } from "@/lib/periods";
+import { dayBoundsLocal, localDateKey, periodRange, PERIODS, type Period } from "@/lib/periods";
 import { balanceCurve, calendarMonth, computeKpis, equityCurve, type BalancePoint } from "@/lib/stats";
 import { weekOf, weekScore } from "@/lib/weekly";
 import { WeeklyCard } from "@/components/dashboard/weekly-card";
@@ -26,6 +26,8 @@ import { reviewHref } from "@/server/trades/filters";
 import { todayLimits } from "@/lib/analytics/limits";
 import { LimitsCard } from "@/components/dashboard/limits-card";
 import { GoalsCard } from "@/components/dashboard/goals-card";
+import { StatusPill } from "@/components/prep/status-pill";
+import { prepStatus } from "@/server/prep/prep";
 import { monthGoals } from "@/lib/analytics/goals";
 import { getDb } from "@/server/db/client";
 import { balanceInputs, closedTrades, goalScope, openTrades, riskScope } from "@/server/db/queries/dashboard";
@@ -86,11 +88,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // the starting balance is the whole account's: one wallet on its own starts from $0 (realised P&L only)
   const startBal = walletId ? 0 : active.startingBalance;
   const db = getDb();
-  const [allTrades, open, bal, richAll] = await Promise.all([
+  const [allTrades, open, bal, richAll, prepToday] = await Promise.all([
     closedTrades(db, active.id, walletId),
     openTrades(db, active.id, walletId),
     balanceInputs(db, active.id, walletId),
     analyticsTrades(db, active.id, walletId, { light: true }),
+    prepStatus(db, localDateKey(Date.now(), tz)),
   ]);
   // journal start: views hide trades opened before it unless the period is All time (src/lib/journal-start.ts)
   const floor = journalFloor(active.journalStart, period);
@@ -218,7 +221,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <div className="mx-auto max-w-[1180px] space-y-9">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-22 font-semibold">Dashboard</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="text-22 font-semibold">Dashboard</h1>
+          <Link
+            href="/prep"
+            className="text-ink-2 hover:text-foreground flex items-center gap-2 text-sm"
+            data-testid="prep-today"
+          >
+            Today&apos;s prep <StatusPill status={prepToday ?? "not_started"} />
+          </Link>
+        </div>
         <DashboardControls params={params} hasStart={active.journalStart !== null} />
       </header>
 

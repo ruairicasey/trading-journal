@@ -122,9 +122,13 @@ Personalising the journal to one trading system, item by item, in this order.
    and review flow write only what you changed (lists as additions and removals). Rules followed is never changed for
    you; it warns when it says Yes but a rule is marked broken. Search by label, eight Trades filters, Setup and Risk
    breakdowns, CSV columns, `npm run debug:criteria` (migration 0017, add-only). Duplicate copies the setup fields.
-2. Daily prep page: one entry per local day (BTC: HTF VWAP, MTF VWAP, HTF range levels, flow, A Tier Setups; alts /
-   TradFi spaghetti; on chain; a "Set alerts + journal" tick), a status, copy from the previous day, past entries by date
-   and a dashboard indicator for today.
+2. ~~Daily prep page~~ **done**: `/prep` (sidebar, ⌘K), one entry per local day and not tied to an account (migration
+   0018 `prep_entries`, date unique). BTC (HTF VWAP, MTF VWAP, HTF Range Levels, Flow, A Tier Setups), Alts / TradFi
+   Spaghetti, On Chain, then "Set Alerts + Journal if you haven't yet"; each section one bullet per line. Status Not
+   started / In progress / Done (typing moves Not started on). Autosaves, saves at once when you leave the day or the
+   page is hidden, and writes only the fields changed since it loaded (phone and desktop don't overwrite each other).
+   "Copy <previous day>" starts from the newest earlier entry; past entries list with A Tier setup counts; a
+   "Today's prep" status on the dashboard.
 3. Automatic setup tier from the criteria ticked: 2 = A, 3+ = A+, fewer = not an A tier setup; on the trade, the list
    and in Analytics.
 4. Was it in the prep: link each trade to that day's prep and mark whether it was one of the A Tier Setups listed;

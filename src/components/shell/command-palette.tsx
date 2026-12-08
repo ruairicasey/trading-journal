@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { LayoutDashboard, ListOrdered, NotebookPen, Search, Settings, Wallet } from "lucide-react";
+import { ClipboardList, LayoutDashboard, ListOrdered, NotebookPen, Search, Settings, Wallet } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -23,6 +23,7 @@ type Results = Awaited<ReturnType<typeof commandSearchAction>>;
 
 const NAV = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Prep", href: "/prep", icon: ClipboardList },
   { label: "Trades", href: "/trades", icon: ListOrdered },
   { label: "Notes", href: "/trades?tab=notes", icon: NotebookPen },
   { label: "Settings", href: "/settings", icon: Settings },
