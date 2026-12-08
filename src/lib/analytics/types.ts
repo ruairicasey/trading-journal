@@ -47,6 +47,8 @@ export type AnalyticsTrade = ClosedTrade & {
   tier?: SetupTier;
   /** one of the day's prep A Tier Setups (true), not in the prep (false), not marked (null) */
   inPrep?: boolean | null;
+  /** Generational with no written thesis: rulesFollowed / processCompliant above are already gated (gateCompliance) */
+  thesisMissing?: boolean;
   /** what you did with the stop (see src/lib/stop-moves.ts); null without a stop loss */
   stopClass: StopClass | null;
 };

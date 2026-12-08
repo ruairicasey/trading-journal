@@ -126,6 +126,18 @@ function AutoYesNo({
   );
 }
 
+/** The Generational thesis gate's warning (src/lib/criteria.ts thesisMissing). */
+export function ThesisWarning({ where }: { where: React.ReactNode }) {
+  return (
+    <p className="text-gold-ink text-13 flex items-start gap-1.5" role="status" data-testid="thesis-warning">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        Generational trade with no written thesis: it can&apos;t count as following your rules until you write it {where}.
+      </span>
+    </p>
+  );
+}
+
 /** A Tier Criteria, trade type, reacting or predicting, order type. */
 export function CriteriaFields({
   value: v,
@@ -133,6 +145,7 @@ export function CriteriaFields({
   detectedOrderType,
   entryTime,
   since,
+  thesisMissing,
 }: {
   value: SystemFields;
   onChange: Change;
@@ -140,6 +153,8 @@ export function CriteriaFields({
   /** for the setup tier of a trade with no criteria ticked (setupTier) */
   entryTime: number | null;
   since: number | null;
+  /** Generational with no written thesis: where to write it */
+  thesisMissing?: { where: React.ReactNode } | null;
 }) {
   const shownOrder = v.orderType ?? detectedOrderType;
   const tier = setupTier(v.aTierCriteria.length, entryTime, since);
@@ -170,6 +185,7 @@ export function CriteriaFields({
           value={v.tradeStyle}
           onChange={(tradeStyle) => onChange({ tradeStyle })}
         />
+        {thesisMissing && <ThesisWarning where={thesisMissing.where} />}
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Reacting or predicting">
@@ -227,6 +243,7 @@ export function RuleFields({
   rr,
   hasStop,
   rulesFollowed,
+  thesisMissing = false,
 }: {
   value: SystemFields;
   onChange: Change;
@@ -234,6 +251,8 @@ export function RuleFields({
   rr: number | null;
   hasStop: boolean;
   rulesFollowed: RulesVerdict | null;
+  /** Generational with no written thesis */
+  thesisMissing?: boolean;
 }) {
   const autoR = autoTwoR(rr);
   const twoR = v.twoROk ?? autoR;
@@ -248,6 +267,7 @@ export function RuleFields({
     onChange({ [key]: to, ...(to === null ? {} : { rulesBroken: toggleBreak(rule, !to) }) });
   const suggested = impliedBreaks({ twoR, stopSet, sizingOk: v.sizingOk }).filter((r) => !v.rulesBroken.includes(r));
   const conflicts = rulesConflicts({ rulesFollowed, rulesBroken: v.rulesBroken, twoR, stopSet, sizingOk: v.sizingOk });
+  const thesisConflict = thesisMissing && rulesFollowed === "yes";
 
   return (
     <div className="grid gap-4" data-testid="rule-fields">
@@ -308,6 +328,13 @@ export function RuleFields({
         <p className="text-gold-ink text-13 flex items-start gap-1.5" role="status" data-testid="rules-conflict">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           Rules followed says Yes, but {conflicts.join(", ")} {conflicts.length === 1 ? "is" : "are"} marked as broken.
+        </p>
+      )}
+      {thesisConflict && (
+        <p className="text-gold-ink text-13 flex items-start gap-1.5" role="status" data-testid="thesis-conflict">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          Rules followed says Yes, but the Generational thesis isn&apos;t written: Analytics counts it as Partial until it
+          is.
         </p>
       )}
     </div>

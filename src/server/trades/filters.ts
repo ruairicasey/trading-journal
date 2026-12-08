@@ -49,6 +49,8 @@ const FilterSchema = z.object({
   tier: z.enum(SETUP_TIERS).optional().catch(undefined),
   /** marked in the day's prep (yes), not in it (no: unplanned), or not marked */
   inPrep: z.enum(["yes", "no", "unmarked"]).optional().catch(undefined),
+  /** Generational trades with no written thesis */
+  thesis: z.enum(["missing"]).optional().catch(undefined),
   period: z.enum(PERIODS).optional().catch(undefined),
   from: date.optional().catch(undefined),
   to: date.optional().catch(undefined),
@@ -92,6 +94,7 @@ export const FILTER_KEYS = [
   "sizing",
   "tier",
   "inPrep",
+  "thesis",
   "period",
   "from",
   "to",

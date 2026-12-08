@@ -10,6 +10,7 @@ import { MAX_TAGS, REFLECTION_PROMPTS } from "@/lib/journal-options";
 import { Field, Section, Segmented } from "./fields";
 import { RulesChecklist } from "./rules-checklist";
 import { RuleFields } from "./system-fields";
+import { thesisMissing } from "@/lib/criteria";
 import { Screenshots } from "./screenshots";
 import type { Draft, FormProps, NotesDraft } from "./types";
 import { ChipSelect, VocabPicker } from "./vocab-picker";
@@ -35,7 +36,16 @@ export function NotesTab({ data, value: n, onChange, active, strategyId, system,
     <div className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
       <Section title="Notes" className="lg:col-span-2">
         <div className="grid gap-3 lg:grid-cols-2">
-          <Field label="Why did you take this trade?">
+          <Field
+            label={system.tradeStyle === "generational" ? "Why did you take this trade? (your thesis)" : "Why did you take this trade?"}
+            hint={
+              thesisMissing(system.tradeStyle, n.rationale) ? (
+                <span className="text-gold-ink" data-testid="thesis-needed">
+                  Generational trade: write your thesis here. Until then it can&apos;t count as following your rules.
+                </span>
+              ) : undefined
+            }
+          >
             <Textarea
               aria-label="Trade rationale"
               rows={6}
@@ -91,7 +101,14 @@ export function NotesTab({ data, value: n, onChange, active, strategyId, system,
       </Section>
 
       <Section title="Rules" className="lg:col-span-2" description="Your system's rules for this trade.">
-        <RuleFields value={system} onChange={onSystem} rr={rr} hasStop={hasStop} rulesFollowed={n.rulesFollowed} />
+        <RuleFields
+          value={system}
+          onChange={onSystem}
+          rr={rr}
+          hasStop={hasStop}
+          rulesFollowed={n.rulesFollowed}
+          thesisMissing={thesisMissing(system.tradeStyle, n.rationale)}
+        />
       </Section>
 
       <Section title="Review">

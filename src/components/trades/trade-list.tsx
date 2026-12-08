@@ -280,6 +280,11 @@ function TradeItem({
           {r.status === "planned" && (
             <Badge className="bg-subtle text-ink-2 h-5 rounded-full px-2 text-xs">Planned</Badge>
           )}
+          {r.thesisMissing && (
+            <Badge className="bg-gold-tint text-gold-ink h-5 rounded-full px-2 text-xs" data-testid="no-thesis">
+              No thesis
+            </Badge>
+          )}
           {r.inPrep === false && (
             <Badge className="bg-gold-tint text-gold-ink h-5 rounded-full px-2 text-xs" data-testid="not-in-prep">
               Not in prep

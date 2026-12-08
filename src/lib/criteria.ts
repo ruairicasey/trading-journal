@@ -108,6 +108,7 @@ export const SYSTEM_FILTERS = {
   twoR: { label: "2R minimum", options: { yes: "Yes", no: "No" } },
   stopSet: { label: "Stop loss set", options: { yes: "Yes", no: "No" } },
   sizing: { label: "Sizing rules followed", options: { yes: "Yes", no: "No" } },
+  thesis: { label: "Generational thesis", options: { missing: "Missing" } },
   inPrep: { label: "In the prep", options: { yes: "In the prep", no: "Not in prep", unmarked: "Not marked" } },
   tier: {
     label: "Setup tier",
@@ -121,6 +122,7 @@ export function systemFilterLabel(k: string, v: unknown): string | null {
   if (!(k in SYSTEM_FILTERS)) return null;
   const f = SYSTEM_FILTERS[k as SystemFilterKey];
   const opt = (f.options as Record<string, string>)[String(v)] ?? String(v);
+  if (k === "thesis") return "No Generational thesis";
   if (k === "inPrep") return v === "unmarked" ? "Prep not marked" : opt;
   if (k === "tier") return v === "a_plus" || v === "a" ? `${opt} setups` : opt;
   return k === "broke" ? `Broke: ${opt}` : k === "crit" || k === "style" || k === "approach" || k === "order" ? opt : `${f.label}: ${opt}`;
@@ -146,4 +148,23 @@ export function setupTier(count: number, entryTime: number | null, since: number
   if (count === 2) return "a";
   if (count === 1) return "not_a";
   return since !== null && (entryTime === null || entryTime >= since) ? "not_a" : "unassessed";
+}
+
+/**
+ * Generational thesis gate (Phase 4, item 5): a Generational trade needs a written thesis in its rationale ("Why did
+ * you take this trade?") before it can count as rule-compliant. Your answers are never changed; Analytics and scores
+ * read "Rules followed: Yes" as Partial and "Process compliant: Yes" as No while the thesis is missing.
+ */
+export const thesisMissing = (tradeStyle: string | null | undefined, rationale: string | null | undefined) =>
+  tradeStyle === "generational" && !(rationale ?? "").trim();
+
+export function gateCompliance<R extends "yes" | "partial" | "no" | null>(
+  v: { rulesFollowed: R; processCompliant: boolean | null },
+  missing: boolean,
+) {
+  if (!missing) return v;
+  return {
+    rulesFollowed: (v.rulesFollowed === "yes" ? "partial" : v.rulesFollowed) as R | "partial",
+    processCompliant: v.processCompliant === true ? false : v.processCompliant,
+  };
 }

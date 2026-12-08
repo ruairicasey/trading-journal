@@ -4,8 +4,17 @@ import type { AnalyticsTrade } from "../../../lib/analytics/types";
 import { classifyStopMoves } from "../../../lib/stop-moves";
 import type { DB } from "../client";
 import * as s from "../schema";
-import { criteriaSince, orderTypeExpr, rExpr } from "./trades";
-import { A_TIER_CRITERIA, autoTwoR, cleanKeys, plannedRR, RULE_BREAKS, setupTier } from "../../../lib/criteria";
+import { blankExpr, criteriaSince, orderTypeExpr, rExpr } from "./trades";
+import {
+  A_TIER_CRITERIA,
+  autoTwoR,
+  cleanKeys,
+  gateCompliance,
+  plannedRR,
+  RULE_BREAKS,
+  setupTier,
+  thesisMissing,
+} from "../../../lib/criteria";
 
 const t = s.trades;
 const j = s.tradeJournal;
@@ -65,6 +74,7 @@ export async function analyticsTrades(
       stopSetAnswer: j.stopSet,
       sizingOk: j.sizingOk,
       inPrep: j.inPrep,
+      rationaleBlank: sql<number>`${blankExpr(j.rationale)}`,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
@@ -158,32 +168,50 @@ export async function analyticsTrades(
     return e.orderType.toLowerCase().includes("take profit") ? "tp" : "stop";
   };
   return rows.map(
-    ({ flags, stopLoss, avgEntry, takeProfit, reviewedAt, exitReasonId, emotionBeforeId, emotionAfterId, twoROk, stopSetAnswer, ...r }) => ({
-      ...r,
-      aTierCriteria: cleanKeys(A_TIER_CRITERIA, r.aTierCriteria),
-      tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
-      rulesBroken: cleanKeys(RULE_BREAKS, r.rulesBroken),
-      orderType: r.orderType ?? null,
-      twoR: twoROk ?? autoTwoR(plannedRR(r.direction, avgEntry, stopLoss, takeProfit)),
-      stopSet: stopSetAnswer ?? stopLoss != null,
-      reviewed: reviewedAt != null,
-      hasExitReason: exitReasonId != null,
-      hasEmotions: emotionBeforeId != null && emotionAfterId != null,
-      mistakes: linked.mistake.get(r.id) ?? [],
-      netPnl: r.netPnl ?? 0,
-      fees: r.fees ?? 0,
-      exitTime: r.exitTime!,
-      r: r.r === null ? null : Number(r.r),
-      riskUsd: r.riskUsd === null ? null : Number(r.riskUsd),
-      htf: (r.htf ?? []) as string[],
-      confluences: linked.confluence.get(r.id) ?? [],
-      slReasons: linked.sl_reason.get(r.id) ?? [],
-      tpReasons: linked.tp_reason.get(r.id) ?? [],
-      exitBy: exitBy(r.id, flags?.liquidated),
-      stopClass:
-        stopLoss != null && avgEntry
-          ? classifyStopMoves(r.direction, avgEntry, stopLoss, moves.get(r.id) ?? []).cls
-          : null,
-    }),
+    ({
+      flags,
+      stopLoss,
+      avgEntry,
+      takeProfit,
+      reviewedAt,
+      exitReasonId,
+      emotionBeforeId,
+      emotionAfterId,
+      twoROk,
+      stopSetAnswer,
+      rationaleBlank,
+      ...r
+    }) => {
+      const missing = thesisMissing(r.tradeStyle, rationaleBlank ? "" : "x");
+      return {
+        ...r,
+        ...gateCompliance({ rulesFollowed: r.rulesFollowed, processCompliant: r.processCompliant }, missing),
+        thesisMissing: missing,
+        aTierCriteria: cleanKeys(A_TIER_CRITERIA, r.aTierCriteria),
+        tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
+        rulesBroken: cleanKeys(RULE_BREAKS, r.rulesBroken),
+        orderType: r.orderType ?? null,
+        twoR: twoROk ?? autoTwoR(plannedRR(r.direction, avgEntry, stopLoss, takeProfit)),
+        stopSet: stopSetAnswer ?? stopLoss != null,
+        reviewed: reviewedAt != null,
+        hasExitReason: exitReasonId != null,
+        hasEmotions: emotionBeforeId != null && emotionAfterId != null,
+        mistakes: linked.mistake.get(r.id) ?? [],
+        netPnl: r.netPnl ?? 0,
+        fees: r.fees ?? 0,
+        exitTime: r.exitTime!,
+        r: r.r === null ? null : Number(r.r),
+        riskUsd: r.riskUsd === null ? null : Number(r.riskUsd),
+        htf: (r.htf ?? []) as string[],
+        confluences: linked.confluence.get(r.id) ?? [],
+        slReasons: linked.sl_reason.get(r.id) ?? [],
+        tpReasons: linked.tp_reason.get(r.id) ?? [],
+        exitBy: exitBy(r.id, flags?.liquidated),
+        stopClass:
+          stopLoss != null && avgEntry
+            ? classifyStopMoves(r.direction, avgEntry, stopLoss, moves.get(r.id) ?? []).cls
+            : null,
+      };
+    },
   );
 }

@@ -79,7 +79,7 @@ export const INSIGHT_RULES: { id: InsightId; title: string; rule: string }[] = [
   },
   { id: "no-stop", title: "No stop loss", rule: "Closed trades with no stop loss" },
   { id: "widened", title: "Widened stops", rule: "You moved the stop further away" },
-  { id: "rules-broken", title: "Rules broken", rule: "You marked rules followed as Partial or No" },
+  { id: "rules-broken", title: "Rules broken", rule: "You marked rules followed as Partial or No, or Yes on a Generational trade with no thesis" },
   { id: "low-grade", title: "C and D setups", rule: "Trades you graded C or D" },
   {
     id: "limits",
@@ -309,7 +309,7 @@ export function insights(
   add(
     summarise(
       "rules-broken",
-      "Marked rules followed: Partial or No.",
+      "Marked rules followed: Partial or No (or Yes on a Generational trade with no written thesis).",
       "Only take trades that pass your checklist.",
       pick((t) => t.rulesFollowed === "partial" || t.rulesFollowed === "no"),
       period,

@@ -141,7 +141,11 @@ Personalising the journal to one trading system, item by item, in this order.
    "Not in prep" (migration 0019: trade_journal.in_prep, prep_setup). Unplanned trades get a "Not in prep" badge in the
    Trades list; `inPrep` filter; Analytics → Setup "In the prep vs not" (count, win rate, net, adds up); CSV columns;
    the Prep page lists the day's trades with their marking.
-5. Generational thesis gate: a Generational trade needs a written thesis in its rationale to count as rule-compliant.
+5. ~~Generational thesis gate~~ **done**: a Generational trade with nothing written under "Why did you take this
+   trade?" is missing its thesis. Your answers are never changed, but Analytics, scores, the playbook and insights read
+   Rules followed Yes as Partial and Process compliant Yes as No until it's written. Warnings next to Trade type, at the
+   rationale and in Rules (Edit form) and in the review flow; a "No thesis" badge in the Trades list, a `thesis=missing`
+   filter and a CSV column.
 6. Breakeven at 1.5R (only if simple with the stop-move history and max R reached): flag trades that reached +1.5R
    without the stop at breakeven or better, and winners that closed as losers; both as insights.
 

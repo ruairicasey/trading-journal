@@ -21,7 +21,9 @@ import {
   RULE_BREAKS,
   rulesConflicts,
   systemFilterLabel,
+  gateCompliance,
   setupTier,
+  thesisMissing,
   TRADE_STYLE_LABEL,
 } from "@/lib/criteria";
 import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
@@ -59,6 +61,18 @@ describe("criteria helpers", () => {
     expect(systemFilterLabel("twoR", "no")).toBe("2R minimum: No");
     expect(systemFilterLabel("crit", "hvb")).toBe("HVBs");
     expect(systemFilterLabel("grade", "A")).toBeNull();
+  });
+});
+
+describe("Generational thesis gate", () => {
+  test("missing only for Generational with a blank rationale; Yes reads as Partial and process as No", () => {
+    expect(thesisMissing("generational", null)).toBe(true);
+    expect(thesisMissing("generational", "   \n")).toBe(true);
+    expect(thesisMissing("generational", "BTC to 250k on the cycle")).toBe(false);
+    expect(thesisMissing("mtf", null)).toBe(false);
+    expect(gateCompliance({ rulesFollowed: "yes", processCompliant: true }, true)).toEqual({ rulesFollowed: "partial", processCompliant: false });
+    expect(gateCompliance({ rulesFollowed: "no", processCompliant: null }, true)).toEqual({ rulesFollowed: "no", processCompliant: null });
+    expect(gateCompliance({ rulesFollowed: "yes", processCompliant: true }, false)).toEqual({ rulesFollowed: "yes", processCompliant: true });
   });
 });
 
@@ -365,5 +379,44 @@ describe("criteria on trades", () => {
     const onDay = await tradesOnDay(db, accountId, bounds.start, bounds.end);
     expect(onDay.find((x) => x.id === a)).toMatchObject({ inPrep: true, prepSetup: "Long 98k reclaim" });
     await db.delete(s.prepEntries);
+  });
+
+  test("thesis gate: list flag, filter, analytics read Yes as Partial, the stored answer is untouched", async () => {
+    const db = getDb();
+    const [a, b] = await twoTrades();
+    const notes = (rationale: string | null) => ({
+      rationale,
+      postNotes: null,
+      reflection: {},
+      tags: [],
+      rulesFollowed: "yes" as const,
+      rulesCheck: null,
+      exitReasonId: null,
+      emotionAfterId: null,
+      processCompliant: true,
+      mistakes: [],
+    });
+    await saveTradeBasic(db, accountId, a, { ...base(), notes: notes(null), system: { ...none, tradeStyle: "generational" } });
+    await saveTradeBasic(db, accountId, b, { ...base(), notes: notes("Cycle thesis"), system: { ...none, tradeStyle: "generational" } });
+    expect(await ids({ thesis: "missing" })).toEqual([a]);
+    const rows = (await listTrades(db, accountId, parseFilters({}), { tz: TZ })).rows;
+    expect(rows.find((r) => r.id === a)!.thesisMissing).toBe(true);
+    expect(rows.find((r) => r.id === b)!.thesisMissing).toBe(false);
+    const at = (await analyticsTrades(db, accountId)).find((t) => t.id === a)!;
+    expect(at).toMatchObject({ thesisMissing: true, rulesFollowed: "partial", processCompliant: false });
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!).toMatchObject({
+      rulesFollowed: "yes",
+      processCompliant: true,
+    });
+    // a rationale of only tabs and newlines (stored by something other than the form) still counts as missing
+    await db.update(s.tradeJournal).set({ rationale: "\n\t \r\n" }).where(eq(s.tradeJournal.tradeId, b));
+    expect(await ids({ thesis: "missing" })).toEqual([a, b].sort());
+    expect((await analyticsTrades(db, accountId)).find((t) => t.id === b)!.thesisMissing).toBe(true);
+    expect((await listTrades(db, accountId, parseFilters({}), { tz: TZ })).rows.find((r) => r.id === b)!.thesisMissing).toBe(true);
+    await db.update(s.tradeJournal).set({ rationale: "Cycle thesis" }).where(eq(s.tradeJournal.tradeId, b));
+    // writing the thesis lifts it
+    await saveTradeBasic(db, accountId, a, { ...base(), notes: notes("Long-term: halving cycle"), system: { ...none, tradeStyle: "generational" } });
+    expect(await ids({ thesis: "missing" })).toEqual([]);
+    expect((await analyticsTrades(db, accountId)).find((t) => t.id === a)!.rulesFollowed).toBe("yes");
   });
 });

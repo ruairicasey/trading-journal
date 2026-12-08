@@ -23,7 +23,8 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   const id = String(row.id);
   await sql(
     `update trade_journal set rules_followed = 'yes', a_tier_criteria = '[]', rules_broken = '[]', trade_style = null,
-     entry_approach = null, order_type = null, two_r_ok = null, stop_set = null, sizing_ok = null where trade_id = ?`,
+     entry_approach = null, order_type = null, two_r_ok = null, stop_set = null, sizing_ok = null, rationale = null
+     where trade_id = ?`,
     [id],
   );
 
@@ -35,6 +36,8 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   await expect(page.getByText("A Tier Criteria met (2 of 6)")).toBeVisible();
   await expect(page.getByTestId("setup-tier")).toContainText("A setup");
   await page.getByRole("radiogroup", { name: "Trade type" }).getByRole("radio", { name: "Generational" }).click();
+  // Generational with no rationale: the thesis gate warns
+  await expect(page.getByTestId("thesis-warning")).toBeVisible();
   await page.getByRole("radiogroup", { name: "Reacting or predicting" }).getByRole("radio", { name: "Reacting" }).click();
   // demo fills carry maker/taker: the order type shows from the opening fill
   await expect(page.getByText("From your fills: the opening fill")).toBeVisible();
@@ -53,6 +56,8 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
     "true",
   );
   await expect(page.getByTestId("rules-conflict")).toContainText("Sizing");
+  await expect(page.getByTestId("thesis-needed")).toBeVisible();
+  await expect(page.getByTestId("thesis-conflict")).toBeVisible();
   await page.getByRole("button", { name: /^Save/ }).click();
   await expect(page.getByTestId("save-status")).toContainText("Saved", { timeout: 10_000 });
 
@@ -77,6 +82,8 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   ).toBeVisible();
   await page.goto("/trades?period=all&tier=a");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
+  await page.goto("/trades?period=all&thesis=missing");
+  await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`).getByTestId("no-thesis")).toBeVisible();
   await page.goto("/trades?period=all&q=generational");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
 
@@ -86,4 +93,16 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   await expect(page.getByTestId("widget-tier")).toContainText("A");
   await page.goto("/analytics?section=risk&period=all");
   await expect(page.getByTestId("widget-rule-broken")).toContainText("Sizing");
+
+  // writing the thesis lifts the gate
+  await page.goto(`/trades/${id}`);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("tab", { name: /Notes/ }).click();
+  await page.getByLabel("Trade rationale").fill("Halving-cycle thesis: hold for the next leg");
+  await expect(page.getByTestId("thesis-needed")).toHaveCount(0);
+  await expect(page.getByTestId("thesis-conflict")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect(page.getByTestId("save-status")).toContainText("Saved", { timeout: 10_000 });
+  await page.goto("/trades?period=all&thesis=missing");
+  await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toHaveCount(0);
 });

@@ -9,6 +9,8 @@ const PORT = 3110;
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 60_000,
+  // CI's first dev-mode compile of a page can take more than Playwright's default 5 s
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],

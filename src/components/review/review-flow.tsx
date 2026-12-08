@@ -15,7 +15,7 @@ import { Screenshots } from "@/components/trade-form/screenshots";
 import { initialDraft } from "@/components/trade-form/types";
 import { ChipSelect, VocabPicker } from "@/components/trade-form/vocab-picker";
 import { CriteriaFields, InPrepField, RuleFields } from "@/components/trade-form/system-fields";
-import { plannedRR } from "@/lib/criteria";
+import { plannedRR, thesisMissing } from "@/lib/criteria";
 import { GRADES } from "@/lib/enums";
 import { fmtDateTime, fmtDuration, fmtPct, fmtR, fmtSignedUsd, pnlClass } from "@/lib/format";
 import { rMultiple } from "@/lib/outcome";
@@ -312,6 +312,21 @@ export function ReviewFlow({
                   detectedOrderType={d.detectedOrderType}
                   entryTime={t.entryTime}
                   since={d.criteriaSince}
+                  thesisMissing={
+                    thesisMissing(draft.system.tradeStyle, d.journal?.rationale)
+                      ? {
+                          where: (
+                            <>
+                              on the{" "}
+                              <Link href={`/trades/${t.id}`} className="link">
+                                full trade
+                              </Link>{" "}
+                              (Notes, &quot;Why did you take this trade?&quot;)
+                            </>
+                          ),
+                        }
+                      : null
+                  }
                 />
                 <InPrepField value={draft.system} onChange={patchSystem} prep={d.prep} />
                 <RuleFields
@@ -320,6 +335,7 @@ export function ReviewFlow({
                   rr={plannedRR(t.direction, t.avgEntry, stop, d.journal?.takeProfit ?? null)}
                   hasStop={stop !== null}
                   rulesFollowed={draft.rulesFollowed}
+                  thesisMissing={thesisMissing(draft.system.tradeStyle, d.journal?.rationale)}
                 />
               </>
             )}

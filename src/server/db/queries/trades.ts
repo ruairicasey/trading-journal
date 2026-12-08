@@ -78,6 +78,13 @@ function tierExpr(since: number | null): SQL {
     when ${criteriaCountExpr} = 1 then 'not_a' when ${after} then 'not_a' else 'unassessed' end)`;
 }
 
+/** Null or only whitespace (spaces, tabs, newlines), like JS trim() === "" */
+export const blankExpr = (col: SQLWrapper) =>
+  sql`trim(coalesce(${col}, ''), ' ' || char(9) || char(10) || char(13)) = ''`;
+
+/** Generational with no written thesis (thesisMissing in src/lib/criteria.ts) */
+export const thesisMissingExpr = sql<number>`coalesce(${j.tradeStyle} = 'generational' and ${blankExpr(j.rationale)}, 0)`;
+
 const inList = (keys: readonly string[]) => sql`(${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`;
 const jsonHasAny = (col: SQLWrapper, keys: readonly string[]) =>
   sql`exists (select 1 from json_each(${col}) je where je.value in ${inList(keys)})`;
@@ -202,6 +209,7 @@ function filterConditions(
 ): SQL[] {
   const c: SQL[] = [];
   if (f.tier) c.push(sql`${tierExpr(since)} = ${f.tier}`);
+  if (f.thesis) c.push(sql`${thesisMissingExpr} = 1`);
   if (f.inPrep) c.push(f.inPrep === "unmarked" ? sql`${j.inPrep} is null` : eq(j.inPrep, f.inPrep === "yes"));
   const floor = journalFloor(journalStart, f.period ?? SINCE_START);
   // same rule as the stats (fromFloor): opened at or after the floor; only not-yet-closed trades without an entry stay
@@ -307,6 +315,7 @@ export async function listTrades(
         r: rExpr,
         criteriaCount: criteriaCountExpr,
         inPrep: j.inPrep,
+        thesisMissing: thesisMissingExpr,
       })
       .from(t)
       .leftJoin(j, eq(j.tradeId, t.id))
@@ -336,8 +345,9 @@ export async function listTrades(
   ]);
   const by = Object.fromEntries(statusCounts.map((r) => [r.status, Number(r.n)]));
   return {
-    rows: rows.map(({ criteriaCount, ...r }) => ({
+    rows: rows.map(({ criteriaCount, thesisMissing, ...r }) => ({
       ...r,
+      thesisMissing: !!thesisMissing,
       tags: r.tags ? r.tags.split(",").sort() : [],
       tier: setupTier(Number(criteriaCount ?? 0), r.entryTime, since),
     })),

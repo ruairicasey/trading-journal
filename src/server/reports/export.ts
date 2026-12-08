@@ -10,7 +10,7 @@ import { localDateKey } from "../../lib/periods";
 import { outcomeOf } from "../../lib/outcome";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
-import { criteriaSince, orderTypeExpr, rExpr, stopSetExpr, twoRExpr } from "../db/queries/trades";
+import { criteriaSince, orderTypeExpr, rExpr, stopSetExpr, thesisMissingExpr, twoRExpr } from "../db/queries/trades";
 import { A_TIER_CRITERIA, A_TIER_LABEL, cleanKeys, ENTRY_APPROACH_LABEL, ORDER_TYPE_LABEL, RULE_BREAK_LABEL, RULE_BREAKS, SETUP_TIER_LABEL, setupTier, TRADE_STYLE_LABEL } from "../../lib/criteria";
 
 const t = s.trades;
@@ -60,6 +60,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
       sizingOk: j.sizingOk,
       inPrep: j.inPrep,
       prepSetup: j.prepSetup,
+      thesisMissing: thesisMissingExpr,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
@@ -163,6 +164,7 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       "setup_tier",
       "in_prep",
       "prep_setup",
+      "generational_thesis_missing",
     ],
     trades.map((x) => [
       idCell(x.id),
@@ -206,6 +208,7 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       SETUP_TIER_LABEL[x.tier],
       x.inPrep,
       x.inPrep ? x.prepSetup : null,
+      !!x.thesisMissing,
     ]),
   );
 }

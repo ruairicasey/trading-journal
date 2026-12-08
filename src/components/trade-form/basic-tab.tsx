@@ -30,6 +30,7 @@ import { Field, Locked, NumberInput, Section, Segmented } from "./fields";
 import { PartialsHint, ProtectionHint } from "./protection";
 import { StopMoveHistory } from "./stop-move-history";
 import { CriteriaFields, InPrepField } from "./system-fields";
+import { thesisMissing } from "@/lib/criteria";
 import type { Draft, FormProps, ProtectionField, ProtectionState, Row } from "./types";
 import { Direction } from "@/components/trades/direction";
 
@@ -404,6 +405,11 @@ export function BasicTab({
           detectedOrderType={data.detectedOrderType}
           entryTime={m?.entryTime ?? t.entryTime}
           since={data.criteriaSince}
+          thesisMissing={
+            thesisMissing(draft.system.tradeStyle, draft.notes.rationale)
+              ? { where: <>in Notes, under &quot;Why did you take this trade?&quot;</> }
+              : null
+          }
         />
         <div className="mt-4">
           <InPrepField
