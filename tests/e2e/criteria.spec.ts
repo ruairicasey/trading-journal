@@ -33,6 +33,7 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   await criteria.getByRole("button", { name: "HVBs" }).click();
   await criteria.getByRole("button", { name: "Weekly EMAs" }).click();
   await expect(page.getByText("A Tier Criteria met (2 of 6)")).toBeVisible();
+  await expect(page.getByTestId("setup-tier")).toContainText("A setup");
   await page.getByRole("radiogroup", { name: "Trade type" }).getByRole("radio", { name: "Generational" }).click();
   await page.getByRole("radiogroup", { name: "Reacting or predicting" }).getByRole("radio", { name: "Reacting" }).click();
   // demo fills carry maker/taker: the order type shows from the opening fill
@@ -71,12 +72,18 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   // filter and search find it
   await page.goto("/trades?period=all&crit=hvb&style=generational");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
+  await expect(
+    page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`).getByTestId("trade-tier").locator("[data-tier=a]"),
+  ).toBeVisible();
+  await page.goto("/trades?period=all&tier=a");
+  await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
   await page.goto("/trades?period=all&q=generational");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
 
   // Analytics breakdowns
   await page.goto("/analytics?section=setup&period=all");
   await expect(page.getByTestId("widget-a-tier")).toContainText("HVBs");
+  await expect(page.getByTestId("widget-tier")).toContainText("A");
   await page.goto("/analytics?section=risk&period=all");
   await expect(page.getByTestId("widget-rule-broken")).toContainText("Sizing");
 });

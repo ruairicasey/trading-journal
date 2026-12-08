@@ -1,7 +1,7 @@
 import type { ClosedTrade } from "../stats";
 import type { StopClass } from "../stop-moves";
 import type { RulesCheck } from "../rules-check";
-import type { ATierCriterion, EntryApproach, OrderType, RuleBreak, TradeStyle } from "../criteria";
+import type { ATierCriterion, EntryApproach, OrderType, RuleBreak, SetupTier, TradeStyle } from "../criteria";
 
 export type AnalyticsTrade = ClosedTrade & {
   coin: string;
@@ -43,6 +43,8 @@ export type AnalyticsTrade = ClosedTrade & {
   twoR?: boolean | null;
   stopSet?: boolean;
   sizingOk?: boolean | null;
+  /** setup tier from the criteria (setupTier in src/lib/criteria.ts) */
+  tier?: SetupTier;
   /** what you did with the stop (see src/lib/stop-moves.ts); null without a stop loss */
   stopClass: StopClass | null;
 };

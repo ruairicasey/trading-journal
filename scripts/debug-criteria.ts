@@ -47,6 +47,7 @@ async function main() {
       const setup = setupBreakdowns(trades, { minN: 1 });
       const risk = riskBreakdowns(trades, { minN: 1 }).breakdowns;
       const single = {
+        "setup tier": setup.tier,
         "A Tier count": setup["a-tier-count"],
         "trade type": setup.style,
         "reacting/predicting": setup.approach,

@@ -108,6 +108,10 @@ export const SYSTEM_FILTERS = {
   twoR: { label: "2R minimum", options: { yes: "Yes", no: "No" } },
   stopSet: { label: "Stop loss set", options: { yes: "Yes", no: "No" } },
   sizing: { label: "Sizing rules followed", options: { yes: "Yes", no: "No" } },
+  tier: {
+    label: "Setup tier",
+    options: { a_plus: "A+", a: "A", not_a: "Not A tier", unassessed: "Not assessed" },
+  },
 } as const satisfies Record<string, { label: string; options: Record<string, string> }>;
 export type SystemFilterKey = keyof typeof SYSTEM_FILTERS;
 
@@ -116,5 +120,28 @@ export function systemFilterLabel(k: string, v: unknown): string | null {
   if (!(k in SYSTEM_FILTERS)) return null;
   const f = SYSTEM_FILTERS[k as SystemFilterKey];
   const opt = (f.options as Record<string, string>)[String(v)] ?? String(v);
+  if (k === "tier") return v === "a_plus" || v === "a" ? `${opt} setups` : opt;
   return k === "broke" ? `Broke: ${opt}` : k === "crit" || k === "style" || k === "approach" || k === "order" ? opt : `${f.label}: ${opt}`;
+}
+
+/**
+ * Setup tier (Phase 4, item 3), worked out from the A Tier Criteria ticked and never stored: 3+ is A+, 2 is A, fewer is
+ * "Not A tier". A trade with none ticked is "Not assessed" if it was opened before you started ticking criteria
+ * (`since`: when you first saved a trade with any, a setting), so older trades aren't all flagged; trades opened after
+ * that with none ticked count as not A tier. A trade not entered yet (planned) counts as after. The manual grade is separate.
+ */
+export const SETUP_TIERS = ["a_plus", "a", "not_a", "unassessed"] as const;
+export type SetupTier = (typeof SETUP_TIERS)[number];
+export const SETUP_TIER_LABEL: Record<SetupTier, string> = {
+  a_plus: "A+",
+  a: "A",
+  not_a: "Not A tier",
+  unassessed: "Not assessed",
+};
+
+export function setupTier(count: number, entryTime: number | null, since: number | null): SetupTier {
+  if (count >= 3) return "a_plus";
+  if (count === 2) return "a";
+  if (count === 1) return "not_a";
+  return since !== null && (entryTime === null || entryTime >= since) ? "not_a" : "unassessed";
 }

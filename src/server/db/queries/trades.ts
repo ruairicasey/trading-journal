@@ -11,12 +11,14 @@ import { PAGE_SIZE, type TradeFilters } from "../../trades/filters";
 import { parseSearch } from "../../../lib/search";
 import { journalFloor, SINCE_START } from "../../../lib/journal-start";
 import {
+  A_TIER_CRITERIA,
   A_TIER_LABEL,
   ENTRY_APPROACH_LABEL,
   keysMatching,
   MIN_RR,
   ORDER_TYPE_LABEL,
   RULE_BREAK_LABEL,
+  setupTier,
   TRADE_STYLE_LABEL,
 } from "../../../lib/criteria";
 import type { DB } from "../client";
@@ -47,6 +49,34 @@ export const twoRExpr = sql<number | null>`coalesce(${j.twoROk}, case when ${j.s
   then (${j.takeProfit} - ${t.avgEntry}) / (${t.avgEntry} - ${j.stopLoss}) >= ${sql.raw(String(MIN_RR - 1e-9))} end)`;
 /** Stop loss set: your answer, else whether the trade has a stop */
 export const stopSetExpr = sql<number>`coalesce(${j.stopSet}, ${j.stopLoss} is not null)`;
+
+/** How many of the A Tier Criteria are ticked: known keys only, each once (as cleanKeys() counts them); 0 without a
+ *  journal row */
+export const criteriaCountExpr = sql<number>`(select count(distinct je.value) from json_each(coalesce(${j.aTierCriteria}, '[]')) je
+  where je.value in ${sql`(${sql.join(A_TIER_CRITERIA.map((k) => sql`${k}`), sql`, `)})`})`;
+
+/** Settings key, per account: when you first saved one of its trades with A Tier Criteria ticked (UTC ms). */
+export const criteriaSinceKey = (accountId: string) => `criteria_since:${accountId}`;
+
+/** When you started ticking criteria (null = never). Trades opened before it with none ticked aren't assessed; see
+ *  setupTier() in src/lib/criteria.ts. It's the moment of that first save, so ticking an old trade later moves nothing. */
+export async function criteriaSince(db: DB, accountId: string): Promise<number | null> {
+  const row = await db.query.settings.findFirst({ where: eq(s.settings.key, criteriaSinceKey(accountId)) });
+  return typeof row?.value === "number" ? row.value : null;
+}
+
+/** Record that you've started ticking criteria (once; later calls change nothing). */
+export async function markCriteriaStarted(db: Pick<DB, "insert">, accountId: string, now: number) {
+  await db.insert(s.settings).values({ key: criteriaSinceKey(accountId), value: now }).onConflictDoNothing();
+}
+
+/** setupTier() in SQL, for the tier filter */
+function tierExpr(since: number | null): SQL {
+  const after =
+    since === null ? sql`0` : sql`(${t.entryTime} is null or ${t.entryTime} >= ${since})`;
+  return sql`(case when ${criteriaCountExpr} >= 3 then 'a_plus' when ${criteriaCountExpr} = 2 then 'a'
+    when ${criteriaCountExpr} = 1 then 'not_a' when ${after} then 'not_a' else 'unassessed' end)`;
+}
 
 const inList = (keys: readonly string[]) => sql`(${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`;
 const jsonHasAny = (col: SQLWrapper, keys: readonly string[]) =>
@@ -168,8 +198,10 @@ function filterConditions(
   tz: string,
   now: number,
   journalStart: number | null = null,
+  since: number | null = null,
 ): SQL[] {
   const c: SQL[] = [];
+  if (f.tier) c.push(sql`${tierExpr(since)} = ${f.tier}`);
   const floor = journalFloor(journalStart, f.period ?? SINCE_START);
   // same rule as the stats (fromFloor): opened at or after the floor; only not-yet-closed trades without an entry stay
   if (floor !== null) c.push(or(and(isNull(t.entryTime), ne(t.status, "closed")), gte(t.entryTime, floor))!);
@@ -226,9 +258,10 @@ export async function listTrades(
   opts: { tz: string; now?: number; walletId?: string | null; journalStart?: number | null },
 ) {
   const now = opts.now ?? Date.now();
+  const since = await criteriaSince(db, accountId);
   const common = [
     ...baseConditions(accountId, opts.walletId ?? null),
-    ...filterConditions(f, opts.tz, now, opts.journalStart ?? null),
+    ...filterConditions(f, opts.tz, now, opts.journalStart ?? null, since),
   ];
   const from = () =>
     db
@@ -271,6 +304,7 @@ export async function listTrades(
         strategyLabel: strategy.label,
         tags: tagNames,
         r: rExpr,
+        criteriaCount: criteriaCountExpr,
       })
       .from(t)
       .leftJoin(j, eq(j.tradeId, t.id))
@@ -300,7 +334,11 @@ export async function listTrades(
   ]);
   const by = Object.fromEntries(statusCounts.map((r) => [r.status, Number(r.n)]));
   return {
-    rows: rows.map((r) => ({ ...r, tags: r.tags ? r.tags.split(",").sort() : [] })),
+    rows: rows.map(({ criteriaCount, ...r }) => ({
+      ...r,
+      tags: r.tags ? r.tags.split(",").sort() : [],
+      tier: setupTier(Number(criteriaCount ?? 0), r.entryTime, since),
+    })),
     total: Number(totalRow[0]?.n ?? 0),
     page,
     pageSize: PAGE_SIZE,
@@ -320,6 +358,7 @@ export async function matchingTradeIds(
   f: TradeFilters,
   opts: { tz: string; now?: number; walletId?: string | null; limit: number; journalStart?: number | null },
 ) {
+  const since = await criteriaSince(db, accountId);
   const rows = await db
     .select({ id: t.id })
     .from(t)
@@ -328,7 +367,7 @@ export async function matchingTradeIds(
     .where(
       and(
         ...baseConditions(accountId, opts.walletId ?? null),
-        ...filterConditions(f, opts.tz, opts.now ?? Date.now(), opts.journalStart ?? null),
+        ...filterConditions(f, opts.tz, opts.now ?? Date.now(), opts.journalStart ?? null, since),
         ...tabCondition(f.tab),
       ),
     )

@@ -15,6 +15,7 @@ import * as s from "../db/schema";
 import { manualMetrics, sizeFromRisk, totalSize, tpAllocation, weightedAvg } from "../../lib/trade-math";
 import { MAX_TAGS, REFLECTION_PROMPTS } from "../../lib/journal-options";
 import { detectForTrade } from "../protection/apply";
+import { criteriaSince, markCriteriaStarted } from "../db/queries/trades";
 import { resolveMarket } from "./manual";
 
 const num = z.number().finite();
@@ -263,6 +264,8 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
     trade,
     journal: journal ?? null,
     system: systemFieldsOf(journal),
+    /** when you started ticking criteria (setup tier of a trade with none: src/lib/criteria.ts setupTier) */
+    criteriaSince: await criteriaSince(db, accountId),
     /** order type implied by the first entry fill; null for manual and cTrader trades */
     detectedOrderType: orderTypeFromCrossed(firstEntry[0]?.crossed),
     checklistIds: [...checked],
@@ -489,6 +492,7 @@ export async function saveTradeBasic(
       .insert(s.tradeJournal)
       .values({ tradeId, stopLoss: input.stopLoss, takeProfit: input.takeProfit, ...journalSet })
       .onConflictDoUpdate({ target: s.tradeJournal.tradeId, set: journalSet });
+    if ((journalSet as { aTierCriteria?: string[] }).aTierCriteria?.length) await markCriteriaStarted(tx, input.accountId, now);
 
     await tx.delete(s.tradeVocab).where(and(eq(s.tradeVocab.tradeId, tradeId), eq(s.tradeVocab.kind, "checklist")));
     if (checklist.length) {

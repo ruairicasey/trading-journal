@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { GRADES, TRADE_TYPES } from "../../lib/enums";
-import { A_TIER_CRITERIA, ENTRY_APPROACHES, ORDER_TYPES, RULE_BREAKS, TRADE_STYLES } from "../../lib/criteria";
+import { A_TIER_CRITERIA, ENTRY_APPROACHES, ORDER_TYPES, RULE_BREAKS, SETUP_TIERS, TRADE_STYLES } from "../../lib/criteria";
 import { MISSING_KINDS } from "../../lib/missing";
 import { PERIODS } from "../../lib/periods";
 
@@ -45,6 +45,8 @@ const FilterSchema = z.object({
   twoR: z.enum(["yes", "no"]).optional().catch(undefined),
   stopSet: z.enum(["yes", "no"]).optional().catch(undefined),
   sizing: z.enum(["yes", "no"]).optional().catch(undefined),
+  /** setup tier worked out from the criteria (src/lib/criteria.ts setupTier) */
+  tier: z.enum(SETUP_TIERS).optional().catch(undefined),
   period: z.enum(PERIODS).optional().catch(undefined),
   from: date.optional().catch(undefined),
   to: date.optional().catch(undefined),
@@ -86,6 +88,7 @@ export const FILTER_KEYS = [
   "twoR",
   "stopSet",
   "sizing",
+  "tier",
   "period",
   "from",
   "to",

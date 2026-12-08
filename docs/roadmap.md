@@ -129,8 +129,13 @@ Personalising the journal to one trading system, item by item, in this order.
    page is hidden, and writes only the fields changed since it loaded (phone and desktop don't overwrite each other).
    "Copy <previous day>" starts from the newest earlier entry; past entries list with A Tier setup counts; a
    "Today's prep" status on the dashboard.
-3. Automatic setup tier from the criteria ticked: 2 = A, 3+ = A+, fewer = not an A tier setup; on the trade, the list
-   and in Analytics.
+3. ~~Automatic setup tier~~ **done**: worked out from the A Tier Criteria ticked, never stored: 3+ = A+, 2 = A, fewer =
+   "Not A tier". A trade with none ticked that was opened before you first saved any criteria (a per-account
+   `criteria_since` setting, set once) is "Not assessed", so older history isn't flagged; trades opened after that with none count as not
+   A tier. Ticking an old trade later moves nothing. The manual grade stays as it was: grade is how well
+   you executed, tier is the setup's quality, side by side. On the trade (next to the criteria), the review flow, the
+   Trades list (a column from xl, else on the row's second line), a `tier` filter, Analytics → Setup "By setup tier"
+   and the CSV.
 4. Was it in the prep: link each trade to that day's prep and mark whether it was one of the A Tier Setups listed;
    in-prep vs not-in-prep counts and results.
 5. Generational thesis gate: a Generational trade needs a written thesis in its rationale to count as rule-compliant.

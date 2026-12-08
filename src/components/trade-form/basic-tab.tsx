@@ -398,7 +398,13 @@ export function BasicTab({
 
       {/* ── Your system's criteria ── */}
       <Section title="A Tier setup" className="lg:col-span-2">
-        <CriteriaFields value={draft.system} onChange={onSystem} detectedOrderType={data.detectedOrderType} />
+        <CriteriaFields
+          value={draft.system}
+          onChange={onSystem}
+          detectedOrderType={data.detectedOrderType}
+          entryTime={m?.entryTime ?? t.entryTime}
+          since={data.criteriaSince}
+        />
       </Section>
 
       {/* ── More details ── */}

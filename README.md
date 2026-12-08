@@ -37,7 +37,8 @@ screenshots), and the dashboard shows how you're actually doing.
 - **Your system's criteria**: A Tier Criteria met, trade type (scalp, MTF, HTF swing, generational), reacting or
   predicting, order type (limit or market, read from the opening fill), and the rules: which rule broke, 2R minimum
   (worked out from entry, stop and target), stop loss set (ticked when a stop exists) and sizing. Auto values are
-  only suggestions; your answer wins. Also in the review flow, search, the Trades filters and Analytics.
+  only suggestions; your answer wins. Also in the review flow, search, the Trades filters and Analytics. The **setup
+  tier** follows from the criteria (3+ A+, 2 A, fewer not A tier) and shows on the trade and in the list.
 - **Analysis:** timeframes, market condition, grouped confluence and SL/TP-reasoning pickers, grade, entry retests, max R reached, risk multiplier.
 - **Notes:** rationale, post-trade notes, reflection prompts, tags, the review, mistakes, and **screenshots**. Paste, drop or click to add up to 20 per trade. They're compressed in the browser and stored privately.
 

@@ -44,10 +44,12 @@ import {
 import type { TradeRow } from "@/server/db/queries/trades";
 import { deleteTradeAction, duplicateTradeAction, restoreTradeAction } from "@/app/(app)/trades/actions";
 import { Direction } from "@/components/trades/direction";
+import { TierBadge } from "@/components/trades/tier-badge";
 
-/** Columns on lg+ screens (narrower widths stack): select, pair, side, opened, stop, review, return, net, actions. Phones stack. */
+/** Columns on lg+ screens (narrower widths stack): select, pair, side, opened, stop, [setup tier, xl+ only], review,
+ *  return, net, actions. Phones stack; below xl the tier is on the row's second line. */
 const COLS =
-  "lg:grid lg:grid-cols-[1.75rem_minmax(0,1.4fr)_5rem_minmax(0,1.3fr)_4.5rem_6.5rem_5rem_6.5rem_3.5rem] lg:items-center lg:gap-x-3";
+  "lg:grid lg:grid-cols-[1.75rem_minmax(0,1.4fr)_5rem_minmax(0,1.3fr)_4.5rem_6.5rem_5rem_6.5rem_3.5rem] xl:grid-cols-[1.75rem_minmax(0,1.4fr)_5rem_minmax(0,1.3fr)_4.5rem_4.5rem_6.5rem_5rem_6.5rem_3.5rem] lg:items-center lg:gap-x-3";
 
 type BulkProps = {
   total: number;
@@ -150,6 +152,7 @@ export function TradeList({
           <span className="hidden lg:inline">Side</span>
           <span className="hidden lg:inline">Opened</span>
           <span className="hidden lg:inline">Stop</span>
+          <span className="hidden xl:inline">Setup</span>
           <span className="hidden lg:inline">Review</span>
           <span className="hidden text-right lg:inline">Return</span>
           <span className="hidden text-right lg:inline">Net P&L</span>
@@ -291,10 +294,20 @@ function TradeItem({
             {r.status !== "planned" && `, ${fmtPct(r.returnPct)}`}
             {r.stopLoss === null && <span className="text-loss-ink">, no stop</span>}
           </span>
+          {/* the setup tier column shows from xl; below that it's here */}
+          {r.tier !== "unassessed" && (
+            <span className={cn("xl:hidden", r.tier === "not_a" && "text-gold-ink")} data-testid="trade-tier-inline">
+              , {r.tier === "not_a" ? "not A tier" : `${r.tier === "a_plus" ? "A+" : "A"} setup`}
+            </span>
+          )}
         </span>
         <span className={cn("hidden lg:inline", r.stopLoss === null ? "text-loss-ink" : "text-ink")}>
           <span className="sr-only">Stop: </span>
           {r.stopLoss === null ? "None" : "Set"}
+        </span>
+        <span className="hidden xl:inline" data-testid="trade-tier">
+          <span className="sr-only">Setup tier: </span>
+          <TierBadge tier={r.tier} compact />
         </span>
         <span className={cn("hidden lg:inline", r.reviewedAt ? "text-ink" : "text-muted-foreground")}>
           <span className="sr-only">Review: </span>

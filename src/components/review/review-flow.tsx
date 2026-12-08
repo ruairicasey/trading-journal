@@ -310,6 +310,8 @@ export function ReviewFlow({
                   value={draft.system}
                   onChange={patchSystem}
                   detectedOrderType={d.detectedOrderType}
+                  entryTime={t.entryTime}
+                  since={d.criteriaSince}
                 />
                 <RuleFields
                   value={draft.system}

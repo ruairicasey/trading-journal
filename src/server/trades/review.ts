@@ -9,6 +9,7 @@ import type { DB } from "../db/client";
 import * as s from "../db/schema";
 import { RulesCheckSchema } from "../../lib/rules-check";
 import { SystemFieldsSchema, systemChanges, systemFieldsOf } from "./journal";
+import { markCriteriaStarted } from "../db/queries/trades";
 
 const id = z.string().min(1).max(64);
 export const ReviewFieldsSchema = z.object({
@@ -115,6 +116,7 @@ export async function saveTradeReview(
       .insert(s.tradeJournal)
       .values({ tradeId, ...row })
       .onConflictDoUpdate({ target: s.tradeJournal.tradeId, set: row });
+    if (set.aTierCriteria?.length) await markCriteriaStarted(tx, accountId, now);
     if (mistakesChanged) {
       await tx
         .delete(s.tradeVocab)

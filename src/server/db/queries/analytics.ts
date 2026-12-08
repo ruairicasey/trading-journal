@@ -4,8 +4,8 @@ import type { AnalyticsTrade } from "../../../lib/analytics/types";
 import { classifyStopMoves } from "../../../lib/stop-moves";
 import type { DB } from "../client";
 import * as s from "../schema";
-import { orderTypeExpr, rExpr } from "./trades";
-import { A_TIER_CRITERIA, autoTwoR, cleanKeys, plannedRR, RULE_BREAKS } from "../../../lib/criteria";
+import { criteriaSince, orderTypeExpr, rExpr } from "./trades";
+import { A_TIER_CRITERIA, autoTwoR, cleanKeys, plannedRR, RULE_BREAKS, setupTier } from "../../../lib/criteria";
 
 const t = s.trades;
 const j = s.tradeJournal;
@@ -81,6 +81,7 @@ export async function analyticsTrades(
     )
     .orderBy(asc(t.exitTime));
 
+  const since = await criteriaSince(db, accountId);
   const ids = rows.map((r) => r.id);
   type Item = { id: string; label: string };
   const linked = {
@@ -159,6 +160,7 @@ export async function analyticsTrades(
     ({ flags, stopLoss, avgEntry, takeProfit, reviewedAt, exitReasonId, emotionBeforeId, emotionAfterId, twoROk, stopSetAnswer, ...r }) => ({
       ...r,
       aTierCriteria: cleanKeys(A_TIER_CRITERIA, r.aTierCriteria),
+      tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
       rulesBroken: cleanKeys(RULE_BREAKS, r.rulesBroken),
       orderType: r.orderType ?? null,
       twoR: twoROk ?? autoTwoR(plannedRR(r.direction, avgEntry, stopLoss, takeProfit)),

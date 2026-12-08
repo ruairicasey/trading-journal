@@ -13,6 +13,7 @@ import {
   RULE_BREAK_LABEL,
   RULE_BREAKS,
   rulesConflicts,
+  setupTier,
   TRADE_STYLE_LABEL,
   TRADE_STYLES,
   type RuleBreak,
@@ -21,6 +22,7 @@ import type { RulesVerdict } from "@/lib/rules-check";
 import { cn } from "@/lib/utils";
 import type { SystemFields } from "@/server/trades/journal";
 import { Field, Segmented } from "./fields";
+import { TierBadge } from "@/components/trades/tier-badge";
 import { ChipSelect } from "./vocab-picker";
 
 type Change = (p: Partial<SystemFields>) => void;
@@ -129,15 +131,29 @@ export function CriteriaFields({
   value: v,
   onChange,
   detectedOrderType,
+  entryTime,
+  since,
 }: {
   value: SystemFields;
   onChange: Change;
   detectedOrderType: "limit" | "market" | null;
+  /** for the setup tier of a trade with no criteria ticked (setupTier) */
+  entryTime: number | null;
+  since: number | null;
 }) {
   const shownOrder = v.orderType ?? detectedOrderType;
+  const tier = setupTier(v.aTierCriteria.length, entryTime, since);
   return (
     <div className="grid gap-4" data-testid="criteria-fields">
-      <Field label={`A Tier Criteria met (${v.aTierCriteria.length} of ${A_TIER_CRITERIA.length})`}>
+      <Field
+        label={`A Tier Criteria met (${v.aTierCriteria.length} of ${A_TIER_CRITERIA.length})`}
+        hint={
+          <span className="flex flex-wrap items-center gap-2" data-testid="setup-tier">
+            Setup tier <TierBadge tier={tier} />
+            <span>A+ is 3 or more, A is 2; fewer is not an A tier setup.</span>
+          </span>
+        }
+      >
         <MultiChips
           aria-label="A Tier Criteria met"
           testId="a-tier-criteria"

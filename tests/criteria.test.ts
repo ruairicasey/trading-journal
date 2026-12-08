@@ -21,6 +21,7 @@ import {
   RULE_BREAKS,
   rulesConflicts,
   systemFilterLabel,
+  setupTier,
   TRADE_STYLE_LABEL,
 } from "@/lib/criteria";
 import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
@@ -55,6 +56,19 @@ describe("criteria helpers", () => {
     expect(systemFilterLabel("twoR", "no")).toBe("2R minimum: No");
     expect(systemFilterLabel("crit", "hvb")).toBe("HVBs");
     expect(systemFilterLabel("grade", "A")).toBeNull();
+  });
+});
+
+describe("setup tier", () => {
+  test("3+ is A+, 2 is A, 1 is not A tier; none is not assessed before you started ticking", () => {
+    expect(setupTier(4, 100, null)).toBe("a_plus");
+    expect(setupTier(3, 100, 500)).toBe("a_plus");
+    expect(setupTier(2, 100, 500)).toBe("a");
+    expect(setupTier(1, 100, 500)).toBe("not_a");
+    expect(setupTier(0, 100, null)).toBe("unassessed");
+    expect(setupTier(0, 499, 500)).toBe("unassessed");
+    expect(setupTier(0, 500, 500)).toBe("not_a");
+    expect(setupTier(0, null, 500)).toBe("not_a"); // planned, not entered yet
   });
 });
 
@@ -261,5 +275,59 @@ describe("criteria on trades", () => {
       "hvb",
       "weekly_ema",
     ]);
+  });
+
+  test("tier in the list, the filter and the breakdown; trades before the first ticked one aren't assessed", async () => {
+    const db = getDb();
+    const [older, newer] = await twoTrades();
+    const list = async (p: Record<string, string> = {}) =>
+      (await listTrades(db, accountId, parseFilters(p), { tz: TZ })).rows;
+    // nothing ticked anywhere: nothing is assessed
+    expect((await list()).map((r) => r.tier)).toEqual(["unassessed", "unassessed"]);
+    // the newer trade gets 3 criteria: the older one (opened before) stays not assessed
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["sr", "hvb", "daily_ema"] } });
+    const tierOf = async (id: string) => (await list()).find((r) => r.id === id)!.tier;
+    expect(await tierOf(newer)).toBe("a_plus");
+    expect(await tierOf(older)).toBe("unassessed");
+    expect((await list({ tier: "a_plus" })).map((r) => r.id)).toEqual([newer]);
+    expect((await list({ tier: "unassessed" })).map((r) => r.id)).toEqual([older]);
+    // one criterion on the older trade: it's flagged, and the newer one is unaffected
+    await saveTradeBasic(db, accountId, older, { ...base(), system: { ...none, aTierCriteria: ["trader"] } });
+    expect(await tierOf(older)).toBe("not_a");
+    expect((await list({ tier: "not_a" })).map((r) => r.id)).toEqual([older]);
+    // the breakdown agrees and adds up
+    const trades = await analyticsTrades(db, accountId);
+    const bd = setupBreakdowns(trades, { minN: 1 }).tier;
+    expect(bd.buckets.map((b) => [b.key, b.n])).toEqual([["a_plus", 1], ["not_a", 1]]);
+    expect(bd.buckets.reduce((n, b) => n + b.n, 0)).toBe(trades.length);
+    // clearing every tick: the newer trade (after nothing) is not assessed again
+    await saveTradeBasic(db, accountId, older, { ...base(), system: none });
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: none });
+    expect((await list()).map((r) => r.tier)).toEqual(["unassessed", "unassessed"]);
+  });
+
+  test("the cutoff is when you started ticking: ticking an old trade later doesn't flag the ones after it", async () => {
+    const db = getDb();
+    const [older, newer] = await twoTrades();
+    await db.delete(s.settings).where(eq(s.settings.key, `criteria_since:${accountId}`));
+    const tiers = async () =>
+      Object.fromEntries(
+        (await listTrades(db, accountId, parseFilters({}), { tz: TZ })).rows.map((r) => [r.id, r.tier]),
+      );
+    // ticking one criterion on the older trade today: the newer, untouched trade stays not assessed
+    await saveTradeBasic(db, accountId, older, { ...base(), system: { ...none, aTierCriteria: ["sr"] } });
+    expect(await tiers()).toEqual({ [older]: "not_a", [newer]: "unassessed" });
+    const since = (await db.query.settings.findFirst({ where: eq(s.settings.key, `criteria_since:${accountId}`) }))!.value as number;
+    expect(since).toBeGreaterThan(Date.now() - 60_000);
+    // a later save doesn't move it
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["sr", "hvb"] } });
+    expect((await db.query.settings.findFirst({ where: eq(s.settings.key, `criteria_since:${accountId}`) }))!.value).toBe(since);
+    // had you started before the newer trade opened, it would count as not A tier with nothing ticked
+    const newerEntry = (await db.query.trades.findFirst({ where: eq(s.trades.id, newer) }))!.entryTime!;
+    await db.update(s.settings).set({ value: newerEntry }).where(eq(s.settings.key, `criteria_since:${accountId}`));
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: none });
+    expect(await tiers()).toEqual({ [older]: "not_a", [newer]: "not_a" });
+    expect((await listTrades(db, accountId, parseFilters({ tier: "not_a" }), { tz: TZ })).total).toBe(2);
+    await db.delete(s.settings).where(eq(s.settings.key, `criteria_since:${accountId}`));
   });
 });

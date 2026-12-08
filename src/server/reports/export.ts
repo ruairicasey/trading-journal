@@ -10,8 +10,8 @@ import { localDateKey } from "../../lib/periods";
 import { outcomeOf } from "../../lib/outcome";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
-import { orderTypeExpr, rExpr, stopSetExpr, twoRExpr } from "../db/queries/trades";
-import { A_TIER_CRITERIA, A_TIER_LABEL, cleanKeys, ENTRY_APPROACH_LABEL, ORDER_TYPE_LABEL, RULE_BREAK_LABEL, RULE_BREAKS, TRADE_STYLE_LABEL } from "../../lib/criteria";
+import { criteriaSince, orderTypeExpr, rExpr, stopSetExpr, twoRExpr } from "../db/queries/trades";
+import { A_TIER_CRITERIA, A_TIER_LABEL, cleanKeys, ENTRY_APPROACH_LABEL, ORDER_TYPE_LABEL, RULE_BREAK_LABEL, RULE_BREAKS, SETUP_TIER_LABEL, setupTier, TRADE_STYLE_LABEL } from "../../lib/criteria";
 
 const t = s.trades;
 const j = s.tradeJournal;
@@ -77,6 +77,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
 
   const tags = new Map<string, string[]>();
   const mistakes = new Map<string, string[]>();
+  const since = await criteriaSince(db, accountId);
   const ids = rows.map((r) => r.id);
   for (let i = 0; i < ids.length; i += 400) {
     const chunk = ids.slice(i, i + 400);
@@ -95,6 +96,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
   }
   return rows.map((r) => ({
     ...r,
+    tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
     exitTime: r.exitTime!,
     netPnl: r.netPnl!,
     r: r.r === null ? null : Number(r.r),
@@ -156,6 +158,7 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       "two_r_min",
       "stop_set",
       "sizing_ok",
+      "setup_tier",
     ],
     trades.map((x) => [
       idCell(x.id),
@@ -196,6 +199,7 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       x.twoR === null ? null : !!x.twoR,
       !!x.stopSet,
       x.sizingOk,
+      SETUP_TIER_LABEL[x.tier],
     ]),
   );
 }

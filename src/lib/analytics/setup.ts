@@ -7,6 +7,8 @@ import {
   ENTRY_APPROACHES,
   ORDER_TYPE_LABEL,
   ORDER_TYPES,
+  SETUP_TIER_LABEL,
+  SETUP_TIERS,
   TRADE_STYLE_LABEL,
   TRADE_STYLES,
 } from "../criteria";
@@ -17,6 +19,7 @@ const UNSET = { key: "__none", label: "Not set" };
 
 export type SetupWidgetId =
   | "pair"
+  | "tier"
   | "a-tier"
   | "a-tier-count"
   | "style"
@@ -35,6 +38,7 @@ export type SetupWidgetId =
 export const SETUP_WIDGETS: { id: SetupWidgetId; title: string; description: string }[] = [
   { id: "pair", title: "By pair", description: "Which markets pay you" },
   { id: "direction", title: "Long vs short", description: "Is one side your edge?" },
+  { id: "tier", title: "By setup tier", description: "A+ (3+ criteria), A (2) and not A tier, from the criteria you ticked" },
   { id: "a-tier", title: "By A Tier criterion", description: "Each criterion's record (a trade counts once per criterion ticked)" },
   { id: "a-tier-count", title: "By number of A Tier criteria", description: "Do more criteria mean better trades?" },
   { id: "style", title: "By trade type", description: "Scalp, MTF, HTF swing or generational" },
@@ -66,6 +70,13 @@ export function setupBreakdowns(trades: AnalyticsTrade[], opts: { minN?: number;
 
   return {
     pair: bd("pair", g((t) => ({ key: t.coin, label: t.displayPair })).slice(0, topN)),
+    tier: bd(
+      "tier",
+      g((t) => {
+        const k = t.tier ?? "unassessed";
+        return { key: k, label: SETUP_TIER_LABEL[k] };
+      }, { order: [...SETUP_TIERS] }),
+    ),
     "a-tier": bd(
       "a-tier",
       g((t) => (t.aTierCriteria ?? []).map((c) => ({ key: c, label: A_TIER_LABEL[c] })), { order: [...A_TIER_CRITERIA] }),
