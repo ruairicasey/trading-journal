@@ -156,3 +156,13 @@ Personalising the journal to one trading system, item by item, in this order.
 
 Not wanted: automatic sizing checks by trade type, trade source or copy-trading tracking, prop firm drawdown guardrails,
 stop distance checks, anything for on-chain trades.
+
+7. Claude connector for journaling by chat or voice: a remote MCP server on the journal, so "journal my trades" in the
+   Claude app (text or voice) walks through each trade that isn't journaled yet, asks about it and writes the answers.
+   Tools to (a) list closed trades that are unreviewed or missing the criteria, oldest first, with what Claude needs to
+   describe them (pair, direction, open and close times, entry, exit, stop, result in R); (b) read one trade's journal
+   fields and that day's prep with its A Tier Setups; (c) write journal fields only (A Tier Criteria, trade type,
+   reacting or predicting, in the prep, which rule broke, sizing, max R reached, grade, emotions, exit reason, mistakes,
+   rationale, notes) and mark it reviewed; (d) read and write the daily prep. Never writes exchange-owned fields; writes
+   only the fields answered, with the forms' diff-only saving; every write logged and undoable. Owner-only
+   authentication; nothing sensitive in the repo, logs or error messages. **Plan awaiting approval.**
