@@ -114,11 +114,14 @@ Cloudflare Worker cron trigger as the primary sync scheduler (moved up from Phas
 
 Personalising the journal to one trading system, item by item, in this order.
 
-1. Trade criteria on every trade: A Tier Criteria (six fixed options, replacing the generic checklist), trade type
-   (Scalp, MTF, HTF swing, Generational), reacting or predicting (separate from planned / reactive), order type (Limit or
-   Market, from the fills, editable), which rule broke, 2R minimum (from entry, stop and target, overridable), stop loss set
-   (ticked when a stop exists, overridable), sizing rules followed (manual). Selectable in the Edit form and the review
-   flow, searchable, filterable and in Analytics. Rules followed stays and is checked against these.
+1. ~~Trade criteria on every trade~~ **done**: A Tier Criteria (six fixed options; the generic checklist only shows on
+   trades that already have ticks), trade type (Scalp, MTF, HTF swing, Generational; planned / reactive stays), reacting
+   or predicting, order type (Limit or Market from the opening fill's maker/taker flag, editable), which rule broke, 2R
+   minimum (planned reward:risk ≥ 2 from entry, stop and target), stop loss set (a stop exists) and sizing (manual). Auto
+   values never get stored: your answer wins and "Use auto" hands back. Edit form (Basic → A Tier setup, Notes → Rules)
+   and review flow write only what you changed (lists as additions and removals). Rules followed is never changed for
+   you; it warns when it says Yes but a rule is marked broken. Search by label, eight Trades filters, Setup and Risk
+   breakdowns, CSV columns, `npm run debug:criteria` (migration 0017, add-only). Duplicate copies the setup fields.
 2. Daily prep page: one entry per local day (BTC: HTF VWAP, MTF VWAP, HTF range levels, flow, A Tier Setups; alts /
    TradFi spaghetti; on chain; a "Set alerts + journal" tick), a status, copy from the previous day, past entries by date
    and a dashboard indicator for today.
