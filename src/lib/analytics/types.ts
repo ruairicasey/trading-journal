@@ -45,6 +45,8 @@ export type AnalyticsTrade = ClosedTrade & {
   sizingOk?: boolean | null;
   /** setup tier from the criteria (setupTier in src/lib/criteria.ts) */
   tier?: SetupTier;
+  /** one of the day's prep A Tier Setups (true), not in the prep (false), not marked (null) */
+  inPrep?: boolean | null;
   /** what you did with the stop (see src/lib/stop-moves.ts); null without a stop loss */
   stopClass: StopClass | null;
 };

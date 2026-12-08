@@ -1,5 +1,5 @@
 /** Daily prep entries (src/lib/prep.ts): load a day, the latest earlier one, the list, and save. User-owned only. */
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
@@ -95,4 +95,34 @@ export async function prepStatus(db: DB, date: string) {
     .where(and(eq(s.prepEntries.date, date)))
     .limit(1);
   return row[0]?.status ?? null;
+}
+
+/** Trades of the account opened in [start, end) (one local day): pair, side, result and whether each was in the prep. */
+export async function tradesOnDay(db: DB, accountId: string, start: number, end: number, walletId: string | null = null) {
+  const t = s.trades;
+  const j = s.tradeJournal;
+  return db
+    .select({
+      id: t.id,
+      displayPair: t.displayPair,
+      direction: t.direction,
+      status: t.status,
+      netPnl: t.netPnl,
+      entryTime: t.entryTime,
+      inPrep: j.inPrep,
+      prepSetup: j.prepSetup,
+    })
+    .from(t)
+    .leftJoin(j, eq(j.tradeId, t.id))
+    .where(
+      and(
+        eq(t.accountId, accountId),
+        ...(walletId ? [eq(t.walletId, walletId)] : []),
+        isNull(t.deletedAt),
+        sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,
+        gte(t.entryTime, start),
+        lt(t.entryTime, end),
+      ),
+    )
+    .orderBy(asc(t.entryTime));
 }

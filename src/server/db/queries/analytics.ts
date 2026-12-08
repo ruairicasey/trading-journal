@@ -64,6 +64,7 @@ export async function analyticsTrades(
       twoROk: j.twoROk,
       stopSetAnswer: j.stopSet,
       sizingOk: j.sizingOk,
+      inPrep: j.inPrep,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))

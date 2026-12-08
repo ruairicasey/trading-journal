@@ -60,6 +60,8 @@ screenshots), and the dashboard shows how you're actually doing.
 VWAP, HTF range levels, flow, A Tier setups), alts / TradFi spaghetti, on chain, and a "set alerts + journal" tick.
 Each section is a bullet list (one point per line) with a Not started / In progress / Done status. It autosaves, copies
 the previous day's entry as a starting point, lists past entries, and the dashboard shows whether today's is done.
+Each trade links to its day's prep: mark which A Tier Setup it was, or "Not in prep", and see in-prep vs unplanned
+results in Analytics.
 
 **Analytics** (`/analytics`, same period and $ / R controls as the dashboard)
 - **Setup:** by pair, long vs short, planned vs reactive, grade, strategy, number of confluences, each confluence, number of

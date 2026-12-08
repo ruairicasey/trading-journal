@@ -58,6 +58,8 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
       twoR: twoRExpr,
       stopSet: stopSetExpr,
       sizingOk: j.sizingOk,
+      inPrep: j.inPrep,
+      prepSetup: j.prepSetup,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
@@ -159,6 +161,8 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       "stop_set",
       "sizing_ok",
       "setup_tier",
+      "in_prep",
+      "prep_setup",
     ],
     trades.map((x) => [
       idCell(x.id),
@@ -200,6 +204,8 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       !!x.stopSet,
       x.sizingOk,
       SETUP_TIER_LABEL[x.tier],
+      x.inPrep,
+      x.inPrep ? x.prepSetup : null,
     ]),
   );
 }

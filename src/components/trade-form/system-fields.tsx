@@ -313,3 +313,94 @@ export function RuleFields({
     </div>
   );
 }
+
+type PrepInfo = { date: string; exists: boolean; status: string | null; setups: string[] } | null;
+const dayLabel = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/**
+ * Was this trade one of the A Tier Setups in the prep for the day you opened it? Pick the line, or "Not in prep" (an
+ * unplanned trade). Click your pick again to unmark. The day's prep is linked so you can check or write it.
+ */
+export function InPrepField({
+  value: v,
+  onChange,
+  prep,
+  stale,
+}: {
+  value: SystemFields;
+  onChange: Change;
+  prep: PrepInfo;
+  /** the entry time was edited (manual trade): the day's prep is only known after a save */
+  stale?: boolean;
+}) {
+  if (!prep) return null;
+  if (stale)
+    return (
+      <Field label="In the prep?">
+        <p className="text-muted-foreground text-13">You changed the entry time: save and reload to link this trade to that day&apos;s prep.</p>
+      </Field>
+    );
+  const lines = [...prep.setups];
+  if (v.inPrep && v.prepSetup && !lines.includes(v.prepSetup)) lines.push(v.prepSetup); // the prep changed since
+  const chip = (label: string, on: boolean, click: () => void, flag = false) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={on}
+      onClick={click}
+      className={cn(
+        "min-h-8 rounded-md border px-2.5 py-1 text-left text-xs transition-colors",
+        on
+          ? flag
+            ? "border-gold-ink bg-gold-tint text-gold-ink"
+            : "border-primary bg-primary text-primary-foreground"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {label}
+    </button>
+  );
+  const href = `/prep?date=${prep.date}`;
+  return (
+    <Field
+      label={`In the prep for ${dayLabel(prep.date)}?`}
+      hint={
+        !prep.exists ? (
+          <>
+            No prep that day.{" "}
+            <a href={href} className="text-primary hover:underline">
+              Write it
+            </a>
+          </>
+        ) : (
+          <>
+            {prep.setups.length ? "Pick the A Tier Setup it was. " : "That day's prep lists no A Tier Setups. "}
+            <a href={href} className="text-primary hover:underline">
+              Open the prep
+            </a>
+          </>
+        )
+      }
+    >
+      <div role="group" aria-label="In the prep" className="flex flex-wrap gap-1.5" data-testid="in-prep">
+        {lines.map((l) =>
+          chip(l, v.inPrep === true && v.prepSetup === l, () =>
+            onChange(v.inPrep && v.prepSetup === l ? { inPrep: null, prepSetup: null } : { inPrep: true, prepSetup: l }),
+          ),
+        )}
+        {/* no lines to pick, or marked in the prep without one (e.g. before that day's prep listed setups) */}
+        {(lines.length === 0 || (v.inPrep === true && !v.prepSetup)) &&
+          chip("In the prep", v.inPrep === true && !v.prepSetup, () =>
+            onChange(v.inPrep === true && !v.prepSetup ? { inPrep: null, prepSetup: null } : { inPrep: true, prepSetup: null }),
+          )}
+        {chip(
+          "Not in prep",
+          v.inPrep === false,
+          () => onChange(v.inPrep === false ? { inPrep: null, prepSetup: null } : { inPrep: false, prepSetup: null }),
+          true,
+        )}
+      </div>
+    </Field>
+  );
+}

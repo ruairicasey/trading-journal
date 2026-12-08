@@ -136,8 +136,11 @@ Personalising the journal to one trading system, item by item, in this order.
    you executed, tier is the setup's quality, side by side. On the trade (next to the criteria), the review flow, the
    Trades list (a column from xl, else on the row's second line), a `tier` filter, Analytics → Setup "By setup tier"
    and the CSV.
-4. Was it in the prep: link each trade to that day's prep and mark whether it was one of the A Tier Setups listed;
-   in-prep vs not-in-prep counts and results.
+4. ~~Was it in the prep~~ **done**: each trade is linked to the prep for the local day it was opened (worked out from
+   the entry time, not stored). On the trade and in the review flow, pick which of that day's A Tier Setups it was, or
+   "Not in prep" (migration 0019: trade_journal.in_prep, prep_setup). Unplanned trades get a "Not in prep" badge in the
+   Trades list; `inPrep` filter; Analytics → Setup "In the prep vs not" (count, win rate, net, adds up); CSV columns;
+   the Prep page lists the day's trades with their marking.
 5. Generational thesis gate: a Generational trade needs a written thesis in its rationale to count as rule-compliant.
 6. Breakeven at 1.5R (only if simple with the stop-move history and max R reached): flag trades that reached +1.5R
    without the stop at breakeven or better, and winners that closed as losers; both as insights.

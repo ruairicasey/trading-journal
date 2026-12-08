@@ -14,7 +14,7 @@ import { RulesChecklist } from "@/components/trade-form/rules-checklist";
 import { Screenshots } from "@/components/trade-form/screenshots";
 import { initialDraft } from "@/components/trade-form/types";
 import { ChipSelect, VocabPicker } from "@/components/trade-form/vocab-picker";
-import { CriteriaFields, RuleFields } from "@/components/trade-form/system-fields";
+import { CriteriaFields, InPrepField, RuleFields } from "@/components/trade-form/system-fields";
 import { plannedRR } from "@/lib/criteria";
 import { GRADES } from "@/lib/enums";
 import { fmtDateTime, fmtDuration, fmtPct, fmtR, fmtSignedUsd, pnlClass } from "@/lib/format";
@@ -313,6 +313,7 @@ export function ReviewFlow({
                   entryTime={t.entryTime}
                   since={d.criteriaSince}
                 />
+                <InPrepField value={draft.system} onChange={patchSystem} prep={d.prep} />
                 <RuleFields
                   value={draft.system}
                   onChange={patchSystem}

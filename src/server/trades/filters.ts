@@ -47,6 +47,8 @@ const FilterSchema = z.object({
   sizing: z.enum(["yes", "no"]).optional().catch(undefined),
   /** setup tier worked out from the criteria (src/lib/criteria.ts setupTier) */
   tier: z.enum(SETUP_TIERS).optional().catch(undefined),
+  /** marked in the day's prep (yes), not in it (no: unplanned), or not marked */
+  inPrep: z.enum(["yes", "no", "unmarked"]).optional().catch(undefined),
   period: z.enum(PERIODS).optional().catch(undefined),
   from: date.optional().catch(undefined),
   to: date.optional().catch(undefined),
@@ -89,6 +91,7 @@ export const FILTER_KEYS = [
   "stopSet",
   "sizing",
   "tier",
+  "inPrep",
   "period",
   "from",
   "to",

@@ -29,7 +29,7 @@ import { createStrategyAction } from "@/app/(app)/trades/[id]/actions";
 import { Field, Locked, NumberInput, Section, Segmented } from "./fields";
 import { PartialsHint, ProtectionHint } from "./protection";
 import { StopMoveHistory } from "./stop-move-history";
-import { CriteriaFields } from "./system-fields";
+import { CriteriaFields, InPrepField } from "./system-fields";
 import type { Draft, FormProps, ProtectionField, ProtectionState, Row } from "./types";
 import { Direction } from "@/components/trades/direction";
 
@@ -405,6 +405,14 @@ export function BasicTab({
           entryTime={m?.entryTime ?? t.entryTime}
           since={data.criteriaSince}
         />
+        <div className="mt-4">
+          <InPrepField
+            value={draft.system}
+            onChange={onSystem}
+            prep={data.prep}
+            stale={!!m && m.entryTime !== t.entryTime}
+          />
+        </div>
       </Section>
 
       {/* ── More details ── */}

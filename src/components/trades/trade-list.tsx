@@ -280,6 +280,11 @@ function TradeItem({
           {r.status === "planned" && (
             <Badge className="bg-subtle text-ink-2 h-5 rounded-full px-2 text-xs">Planned</Badge>
           )}
+          {r.inPrep === false && (
+            <Badge className="bg-gold-tint text-gold-ink h-5 rounded-full px-2 text-xs" data-testid="not-in-prep">
+              Not in prep
+            </Badge>
+          )}
           {walletLabel && (
             <span className="text-muted-foreground max-w-24 truncate text-xs" data-testid="trade-wallet">
               {walletLabel}

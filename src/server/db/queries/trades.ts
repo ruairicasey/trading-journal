@@ -202,6 +202,7 @@ function filterConditions(
 ): SQL[] {
   const c: SQL[] = [];
   if (f.tier) c.push(sql`${tierExpr(since)} = ${f.tier}`);
+  if (f.inPrep) c.push(f.inPrep === "unmarked" ? sql`${j.inPrep} is null` : eq(j.inPrep, f.inPrep === "yes"));
   const floor = journalFloor(journalStart, f.period ?? SINCE_START);
   // same rule as the stats (fromFloor): opened at or after the floor; only not-yet-closed trades without an entry stay
   if (floor !== null) c.push(or(and(isNull(t.entryTime), ne(t.status, "closed")), gte(t.entryTime, floor))!);
@@ -305,6 +306,7 @@ export async function listTrades(
         tags: tagNames,
         r: rExpr,
         criteriaCount: criteriaCountExpr,
+        inPrep: j.inPrep,
       })
       .from(t)
       .leftJoin(j, eq(j.tradeId, t.id))

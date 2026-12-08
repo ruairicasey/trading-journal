@@ -16,6 +16,9 @@ import { manualMetrics, sizeFromRisk, totalSize, tpAllocation, weightedAvg } fro
 import { MAX_TAGS, REFLECTION_PROMPTS } from "../../lib/journal-options";
 import { detectForTrade } from "../protection/apply";
 import { criteriaSince, markCriteriaStarted } from "../db/queries/trades";
+import { getConfig } from "../config";
+import { localDateKey } from "../../lib/periods";
+import { bullets } from "../../lib/prep";
 import { resolveMarket } from "./manual";
 
 const num = z.number().finite();
@@ -34,6 +37,9 @@ export const SystemFieldsSchema = z.object({
   twoROk: z.boolean().nullable(),
   stopSet: z.boolean().nullable(),
   sizingOk: z.boolean().nullable(),
+  /** one of that day's prep A Tier Setups? (null = not marked; absent from an older page = not marked) and which line */
+  inPrep: z.boolean().nullable().default(null),
+  prepSetup: z.string().trim().max(500).nullable().default(null),
 });
 export type SystemFields = z.infer<typeof SystemFieldsSchema>;
 
@@ -110,6 +116,8 @@ export function systemFieldsOf(j: Partial<typeof s.tradeJournal.$inferSelect> | 
     twoROk: j?.twoROk ?? null,
     stopSet: j?.stopSet ?? null,
     sizingOk: j?.sizingOk ?? null,
+    inPrep: j?.inPrep ?? null,
+    prepSetup: j?.inPrep ? (j?.prepSetup ?? null) : null,
   };
 }
 
@@ -129,7 +137,7 @@ export function systemChanges(next: SystemFields, base: SystemFields, stored: Sy
     out.aTierCriteria = merge(A_TIER_CRITERIA, n.aTierCriteria, b.aTierCriteria, stored.aTierCriteria);
   if (JSON.stringify(n.rulesBroken) !== JSON.stringify(b.rulesBroken))
     out.rulesBroken = merge(RULE_BREAKS, n.rulesBroken, b.rulesBroken, stored.rulesBroken);
-  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk"] as const) {
+  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk", "inPrep", "prepSetup"] as const) {
     if (n[k] !== b[k]) (out as Record<string, unknown>)[k] = n[k];
   }
   return out;
@@ -137,7 +145,13 @@ export function systemChanges(next: SystemFields, base: SystemFields, stored: Sy
 
 /** A save payload's system fields, normalised (list order, no repeats). */
 export function systemSet(v: SystemFields) {
-  return { ...v, aTierCriteria: cleanKeys(A_TIER_CRITERIA, v.aTierCriteria), rulesBroken: cleanKeys(RULE_BREAKS, v.rulesBroken) };
+  return {
+    ...v,
+    aTierCriteria: cleanKeys(A_TIER_CRITERIA, v.aTierCriteria),
+    rulesBroken: cleanKeys(RULE_BREAKS, v.rulesBroken),
+    // a setup line only goes with "in the prep"
+    prepSetup: v.inPrep ? v.prepSetup || null : null,
+  };
 }
 
 /**
@@ -264,6 +278,8 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
     trade,
     journal: journal ?? null,
     system: systemFieldsOf(journal),
+    /** the prep entry for the local day you opened the trade (src/lib/prep.ts), with its A Tier Setups */
+    prep: await prepForTrade(db, trade.entryTime),
     /** when you started ticking criteria (setup tier of a trade with none: src/lib/criteria.ts setupTier) */
     criteriaSince: await criteriaSince(db, accountId),
     /** order type implied by the first entry fill; null for manual and cTrader trades */
@@ -292,6 +308,15 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
       stopMoves: moves.map((m) => ({ id: m.id, time: m.time, price: m.price, source: m.source, note: m.note })),
     },
   };
+}
+
+/** The prep entry for the local day (your timezone) a trade was opened, or just the date when there's none. */
+async function prepForTrade(db: DB, entryTime: number | null) {
+  if (entryTime === null) return null;
+  const tzRow = await db.query.settings.findFirst({ where: eq(s.settings.key, "timezone") });
+  const date = localDateKey(entryTime, (tzRow?.value as string | undefined) ?? getConfig().timezone);
+  const row = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, date) });
+  return { date, exists: !!row, status: row?.status ?? null, setups: bullets(row?.aTierSetups) };
 }
 
 export type TradeEditData = NonNullable<Awaited<ReturnType<typeof loadTradeForEdit>>>;

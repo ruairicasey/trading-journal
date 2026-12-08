@@ -20,6 +20,7 @@ const UNSET = { key: "__none", label: "Not set" };
 export type SetupWidgetId =
   | "pair"
   | "tier"
+  | "in-prep"
   | "a-tier"
   | "a-tier-count"
   | "style"
@@ -39,6 +40,7 @@ export const SETUP_WIDGETS: { id: SetupWidgetId; title: string; description: str
   { id: "pair", title: "By pair", description: "Which markets pay you" },
   { id: "direction", title: "Long vs short", description: "Is one side your edge?" },
   { id: "tier", title: "By setup tier", description: "A+ (3+ criteria), A (2) and not A tier, from the criteria you ticked" },
+  { id: "in-prep", title: "In the prep vs not", description: "Trades you marked as one of the day's prep A Tier Setups, against unplanned ones" },
   { id: "a-tier", title: "By A Tier criterion", description: "Each criterion's record (a trade counts once per criterion ticked)" },
   { id: "a-tier-count", title: "By number of A Tier criteria", description: "Do more criteria mean better trades?" },
   { id: "style", title: "By trade type", description: "Scalp, MTF, HTF swing or generational" },
@@ -76,6 +78,18 @@ export function setupBreakdowns(trades: AnalyticsTrade[], opts: { minN?: number;
         const k = t.tier ?? "unassessed";
         return { key: k, label: SETUP_TIER_LABEL[k] };
       }, { order: [...SETUP_TIERS] }),
+    ),
+    "in-prep": bd(
+      "in-prep",
+      g(
+        (t) =>
+          t.inPrep == null
+            ? { key: UNSET.key, label: "Not marked" }
+            : t.inPrep
+              ? { key: "yes", label: "In the prep" }
+              : { key: "no", label: "Not in prep" },
+        { order: ["yes", "no", UNSET.key] },
+      ),
     ),
     "a-tier": bd(
       "a-tier",

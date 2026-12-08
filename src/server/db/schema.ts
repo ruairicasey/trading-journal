@@ -546,6 +546,9 @@ export const tradeJournal = sqliteTable("trade_journal", {
   twoROk: integer("two_r_ok", { mode: "boolean" }),
   stopSet: integer("stop_set", { mode: "boolean" }),
   sizingOk: integer("sizing_ok", { mode: "boolean" }),
+  /** was it one of the A Tier Setups in the prep for the day you opened it (null = not marked), and which line */
+  inPrep: integer("in_prep", { mode: "boolean" }),
+  prepSetup: text("prep_setup"),
   // Manual-trade inputs (source=manual only)
   manualEntry: real("manual_entry"),
   manualExit: real("manual_exit"),

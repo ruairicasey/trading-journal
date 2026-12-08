@@ -25,6 +25,9 @@ import {
   TRADE_STYLE_LABEL,
 } from "@/lib/criteria";
 import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
+import { savePrep, tradesOnDay } from "@/server/prep/prep";
+import { emptyPrep } from "@/lib/prep";
+import { dayBoundsLocal, localDateKey } from "@/lib/periods";
 
 describe("criteria helpers", () => {
   test("2R minimum from entry, stop and target", () => {
@@ -116,6 +119,8 @@ describe("criteria on trades", () => {
     twoROk: null,
     stopSet: null,
     sizingOk: null,
+    inPrep: null,
+    prepSetup: null,
   };
 
   /** two closed BTC longs: the first opened with a maker (limit) fill, the second with a taker (market) fill */
@@ -329,5 +334,36 @@ describe("criteria on trades", () => {
     expect(await tiers()).toEqual({ [older]: "not_a", [newer]: "not_a" });
     expect((await listTrades(db, accountId, parseFilters({ tier: "not_a" }), { tz: TZ })).total).toBe(2);
     await db.delete(s.settings).where(eq(s.settings.key, `criteria_since:${accountId}`));
+  });
+
+  test("in the prep: linked to the day's prep, normalised, filtered and broken down", async () => {
+    const db = getDb();
+    const [a, b] = await twoTrades();
+    await db.delete(s.prepEntries);
+    const ta = (await db.query.trades.findFirst({ where: eq(s.trades.id, a) }))!;
+    const day = localDateKey(ta.entryTime!, "Australia/Melbourne");
+    await db.insert(s.settings).values({ key: "timezone", value: "Australia/Melbourne" }).onConflictDoNothing();
+    // no prep that day yet
+    expect((await loadTradeForEdit(db, accountId, a))!.prep).toEqual({ date: day, exists: false, status: null, setups: [] });
+    await savePrep(db, day, { ...emptyPrep(), aTierSetups: "- Long 98k reclaim\nShort 104k sweep" });
+    expect((await loadTradeForEdit(db, accountId, a))!.prep).toMatchObject({ exists: true, setups: ["Long 98k reclaim", "Short 104k sweep"] });
+
+    await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, inPrep: true, prepSetup: "Long 98k reclaim" } });
+    // "not in prep" drops any line sent with it
+    await saveTradeBasic(db, accountId, b, { ...base(), system: { ...none, inPrep: false, prepSetup: "stray" } });
+    expect((await loadTradeForEdit(db, accountId, a))!.system).toMatchObject({ inPrep: true, prepSetup: "Long 98k reclaim" });
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, b) }))!).toMatchObject({ inPrep: false, prepSetup: null });
+    expect(await ids({ inPrep: "yes" })).toEqual([a]);
+    expect(await ids({ inPrep: "no" })).toEqual([b]);
+    expect(await ids({ inPrep: "unmarked" })).toEqual([]);
+    const trades = await analyticsTrades(db, accountId);
+    const bd = setupBreakdowns(trades, { minN: 1 })["in-prep"];
+    expect(bd.buckets.map((x) => [x.key, x.n])).toEqual([["yes", 1], ["no", 1]]);
+    expect(bd.buckets.reduce((n, x) => n + x.net, 0)).toBeCloseTo(trades.reduce((n, t) => n + t.netPnl, 0), 6);
+    // the prep page's list of that day's trades
+    const bounds = dayBoundsLocal(day, "Australia/Melbourne")!;
+    const onDay = await tradesOnDay(db, accountId, bounds.start, bounds.end);
+    expect(onDay.find((x) => x.id === a)).toMatchObject({ inPrep: true, prepSetup: "Long 98k reclaim" });
+    await db.delete(s.prepEntries);
   });
 });
