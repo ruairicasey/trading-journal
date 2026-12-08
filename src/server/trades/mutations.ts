@@ -61,6 +61,10 @@ export async function duplicateAsPlanned(db: DB, accountId: string, id: string):
       timeframeClass: journal?.timeframeClass ?? null,
       htfTimeframes: journal?.htfTimeframes ?? [],
       tradeType: "planned",
+      // your system's setup fields (not the rules, which are judged per trade)
+      aTierCriteria: journal?.aTierCriteria ?? [],
+      tradeStyle: journal?.tradeStyle ?? null,
+      entryApproach: journal?.entryApproach ?? null,
     });
     const links = await tx
       .select()

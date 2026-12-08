@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const HELP: Partial<Record<VocabKind, string>> = {
   checklist:
-    "Your pre-trade checklist. Replace these with your own A-tier criteria; each trade records which ones you ticked.",
+    "The older generic pre-trade checklist. Trades now use the fixed A Tier Criteria instead; the checklist only shows on trades that already have ticks.",
   confluence: "Tag pickers group by category. Star favourites to pin them to the top of the picker.",
   strategy: "Setups you trade. Each trade gets one strategy.",
 };

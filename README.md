@@ -33,7 +33,11 @@ screenshots), and the dashboard shows how you're actually doing.
   - Stop and target with R:R; position-size or risk-amount sizing; leverage.
 - **Stop loss and take profit filled in from your Hyperliquid trigger orders**, with stop moves and TP ladders. A value you
   type (or clear) is yours and is never overwritten; "Revert to auto" hands it back.
-  - Partial entries and take profits, session, planned vs reactive, and your pre-trade checklist.
+  - Partial entries and take profits, session and planned vs reactive.
+- **Your system's criteria**: A Tier Criteria met, trade type (scalp, MTF, HTF swing, generational), reacting or
+  predicting, order type (limit or market, read from the opening fill), and the rules: which rule broke, 2R minimum
+  (worked out from entry, stop and target), stop loss set (ticked when a stop exists) and sizing. Auto values are
+  only suggestions; your answer wins. Also in the review flow, search, the Trades filters and Analytics.
 - **Analysis:** timeframes, market condition, grouped confluence and SL/TP-reasoning pickers, grade, entry retests, max R reached, risk multiplier.
 - **Notes:** rationale, post-trade notes, reflection prompts, tags, the review, mistakes, and **screenshots**. Paste, drop or click to add up to 20 per trade. They're compressed in the browser and stored privately.
 

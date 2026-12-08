@@ -14,6 +14,8 @@ import { RulesChecklist } from "@/components/trade-form/rules-checklist";
 import { Screenshots } from "@/components/trade-form/screenshots";
 import { initialDraft } from "@/components/trade-form/types";
 import { ChipSelect, VocabPicker } from "@/components/trade-form/vocab-picker";
+import { CriteriaFields, RuleFields } from "@/components/trade-form/system-fields";
+import { plannedRR } from "@/lib/criteria";
 import { GRADES } from "@/lib/enums";
 import { fmtDateTime, fmtDuration, fmtPct, fmtR, fmtSignedUsd, pnlClass } from "@/lib/format";
 import { rMultiple } from "@/lib/outcome";
@@ -45,6 +47,7 @@ function fieldsOf(d: TradeEditData): ReviewFields {
     postNotes: dr.notes.postNotes,
     rulesFollowed: dr.notes.rulesFollowed,
     rulesCheck: dr.notes.rulesCheck ?? null,
+    system: dr.system,
   };
 }
 
@@ -107,6 +110,8 @@ export function ReviewFlow({
   );
 
   const patch = (p: Partial<ReviewFields>) => draft && setDrafts((m) => ({ ...m, [id]: { ...draft, ...p } }));
+  const patchSystem = (p: Partial<NonNullable<ReviewFields["system"]>>) =>
+    draft?.system && patch({ system: { ...draft.system, ...p } });
 
   const save = useCallback(
     (thenNext: boolean) => {
@@ -299,6 +304,22 @@ export function ReviewFlow({
               value={draft.strategyId}
               onChange={(strategyId) => patch(afterStrategyChange({ ...draft, strategyId }, strategyId))}
             />
+            {draft.system && (
+              <>
+                <CriteriaFields
+                  value={draft.system}
+                  onChange={patchSystem}
+                  detectedOrderType={d.detectedOrderType}
+                />
+                <RuleFields
+                  value={draft.system}
+                  onChange={patchSystem}
+                  rr={plannedRR(t.direction, t.avgEntry, stop, d.journal?.takeProfit ?? null)}
+                  hasStop={stop !== null}
+                  rulesFollowed={draft.rulesFollowed}
+                />
+              </>
+            )}
             <RulesChecklist
               strategy={d.strategies.find((x) => x.id === draft.strategyId) ?? null}
               value={{ rulesCheck: draft.rulesCheck, rulesFollowed: draft.rulesFollowed }}

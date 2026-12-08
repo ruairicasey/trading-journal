@@ -10,7 +10,8 @@ import { localDateKey } from "../../lib/periods";
 import { outcomeOf } from "../../lib/outcome";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
-import { rExpr } from "../db/queries/trades";
+import { orderTypeExpr, rExpr, stopSetExpr, twoRExpr } from "../db/queries/trades";
+import { A_TIER_CRITERIA, A_TIER_LABEL, cleanKeys, ENTRY_APPROACH_LABEL, ORDER_TYPE_LABEL, RULE_BREAK_LABEL, RULE_BREAKS, TRADE_STYLE_LABEL } from "../../lib/criteria";
 
 const t = s.trades;
 const j = s.tradeJournal;
@@ -49,6 +50,14 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
       reviewedAt: j.reviewedAt,
       rationale: j.rationale,
       postNotes: j.postNotes,
+      aTierCriteria: j.aTierCriteria,
+      tradeStyle: j.tradeStyle,
+      entryApproach: j.entryApproach,
+      orderType: orderTypeExpr,
+      rulesBroken: j.rulesBroken,
+      twoR: twoRExpr,
+      stopSet: stopSetExpr,
+      sizingOk: j.sizingOk,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
@@ -139,6 +148,14 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       "mistakes",
       "rationale",
       "post_notes",
+      "a_tier_criteria",
+      "trade_style",
+      "reacting_predicting",
+      "order_type",
+      "rules_broken",
+      "two_r_min",
+      "stop_set",
+      "sizing_ok",
     ],
     trades.map((x) => [
       idCell(x.id),
@@ -171,6 +188,14 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
       x.mistakes.join("; "),
       x.rationale,
       x.postNotes,
+      cleanKeys(A_TIER_CRITERIA, x.aTierCriteria).map((k) => A_TIER_LABEL[k]).join("; "),
+      x.tradeStyle ? TRADE_STYLE_LABEL[x.tradeStyle] : null,
+      x.entryApproach ? ENTRY_APPROACH_LABEL[x.entryApproach] : null,
+      x.orderType ? ORDER_TYPE_LABEL[x.orderType] : null,
+      cleanKeys(RULE_BREAKS, x.rulesBroken).map((k) => RULE_BREAK_LABEL[k]).join("; "),
+      x.twoR === null ? null : !!x.twoR,
+      !!x.stopSet,
+      x.sizingOk,
     ]),
   );
 }

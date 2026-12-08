@@ -1,6 +1,7 @@
 /** Analytics → Risk & execution: how you size, place stops and targets, manage and follow your rules. */
 import { groupBy } from "./group";
 import { median } from "../stats";
+import { RULE_BREAK_LABEL, RULE_BREAKS } from "../criteria";
 import type { AnalyticsTrade, Breakdown } from "./types";
 
 export type RiskWidgetId =
@@ -13,6 +14,10 @@ export type RiskWidgetId =
   | "capture"
   | "retests"
   | "rules"
+  | "rule-broken"
+  | "two-r"
+  | "stop-set"
+  | "sizing"
   | "process";
 
 export const RISK_WIDGETS: { id: RiskWidgetId; title: string; description: string }[] = [
@@ -25,6 +30,10 @@ export const RISK_WIDGETS: { id: RiskWidgetId; title: string; description: strin
   { id: "capture", title: "Winners: R captured of max R", description: "Realised R ÷ max R reached, for winners with max R recorded (target efficiency)" },
   { id: "retests", title: "By entry retests", description: "How many times price retested your entry" },
   { id: "rules", title: "Rules followed", description: "Your rules-followed answer against the result" },
+  { id: "rule-broken", title: "Which rule broke", description: "The rules you marked broken (a trade counts once per rule)" },
+  { id: "two-r", title: "2R minimum", description: "Your answer, else planned reward:risk from entry, stop and target" },
+  { id: "stop-set", title: "Stop loss set", description: "Your answer, else whether the trade has a stop loss" },
+  { id: "sizing", title: "Sizing rules followed", description: "Your sizing answer against the result" },
   { id: "process", title: "Process compliant", description: "Whether you marked the trade as process compliant" },
 ];
 
@@ -57,6 +66,9 @@ const CAPTURE_BUCKETS = [
 
 const bucketBy = <B extends readonly { key: string; label: string; max: number }[]>(v: number, list: B, inclusiveFirst = false) =>
   (inclusiveFirst && v <= list[0].max ? list[0] : list.find((b) => v < b.max)) ?? list[list.length - 1];
+
+const yn = (v: boolean | null | undefined, unset = UNSET.label) =>
+  v == null ? { key: UNSET.key, label: unset } : v ? { key: "yes", label: "Yes" } : { key: "no", label: "No" };
 
 export function riskBreakdowns(trades: AnalyticsTrade[], opts: { minN?: number } = {}) {
   const minN = opts.minN ?? 5;
@@ -156,6 +168,20 @@ export function riskBreakdowns(trades: AnalyticsTrade[], opts: { minN?: number }
         { order: ["yes", "partial", "no", UNSET.key] },
       ),
     ),
+    "rule-broken": bd(
+      "rule-broken",
+      g(
+        trades,
+        (t) =>
+          t.rulesBroken?.length
+            ? t.rulesBroken.map((r) => ({ key: r, label: RULE_BREAK_LABEL[r] }))
+            : { key: "__none", label: "None marked" },
+        { order: [...RULE_BREAKS, "__none"] },
+      ),
+    ),
+    "two-r": bd("two-r", g(trades, (t) => yn(t.twoR, "Unknown (needs entry, stop and target)"), { order: ["yes", "no", UNSET.key] })),
+    "stop-set": bd("stop-set", g(trades, (t) => yn(t.stopSet ?? null), { order: ["yes", "no", UNSET.key] })),
+    sizing: bd("sizing", g(trades, (t) => yn(t.sizingOk), { order: ["yes", "no", UNSET.key] })),
     process: bd(
       "process",
       g(trades, (t) => (t.processCompliant === null ? UNSET : t.processCompliant ? { key: "yes", label: "Compliant" } : { key: "no", label: "Not compliant" }), {

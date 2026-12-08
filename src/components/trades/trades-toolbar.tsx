@@ -18,6 +18,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { tradesHref, type TradeFilters } from "@/server/trades/filters";
+import { SYSTEM_FILTERS, type SystemFilterKey } from "@/lib/criteria";
 
 type Options = {
   pairs: { coin: string; displayPair: string }[];
@@ -180,10 +181,19 @@ function FilterSheet({
             "Session",
             options.sessions.map((s) => ({ value: s, label: s })),
           )}
-          {sel("type", "Trade type", [
+          {sel("type", "Planned / reactive", [
             { value: "planned", label: "Planned" },
             { value: "reactive", label: "Reactive" },
           ])}
+          {(Object.keys(SYSTEM_FILTERS) as SystemFilterKey[]).map((k) => (
+            <div key={k}>
+              {sel(
+                k,
+                SYSTEM_FILTERS[k].label,
+                Object.entries(SYSTEM_FILTERS[k].options).map(([value, label]) => ({ value, label })),
+              )}
+            </div>
+          ))}
           {sel(
             "missing",
             "Missing context (closed trades)",

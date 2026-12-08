@@ -10,6 +10,15 @@ import { dayBoundsLocal, periodRange } from "../../../lib/periods";
 import { PAGE_SIZE, type TradeFilters } from "../../trades/filters";
 import { parseSearch } from "../../../lib/search";
 import { journalFloor, SINCE_START } from "../../../lib/journal-start";
+import {
+  A_TIER_LABEL,
+  ENTRY_APPROACH_LABEL,
+  keysMatching,
+  MIN_RR,
+  ORDER_TYPE_LABEL,
+  RULE_BREAK_LABEL,
+  TRADE_STYLE_LABEL,
+} from "../../../lib/criteria";
 import type { DB } from "../client";
 import * as s from "../schema";
 
@@ -24,6 +33,41 @@ export const rExpr = sql<number | null>`case when ${j.stopLoss} is not null and 
 
 /** Breakeven band, mirrors beBand(). (SQLite's 2-arg max() is scalar; Postgres would use greatest().) */
 const band = sql`max(${sql.raw(String(BE_MIN_USD))}, abs(coalesce(${t.notionalUsd}, 0)) * ${sql.raw(String(BE_NOTIONAL_FRACTION))})`;
+
+/** Order type the first entry fill implies (taker → market, maker → limit); null without fills (manual, cTrader). */
+export const detectedOrderExpr = sql<"limit" | "market" | null>`(select case when f.crossed then 'market' else 'limit' end
+  from ${s.tradeFills} tf join ${s.fills} f on f.wallet_id = tf.wallet_id and f.tid = tf.tid
+  where tf.trade_id = ${t.id} and tf.role = 'entry' order by tf.time, tf.tid limit 1)`;
+/** Your order type, else the fills' */
+export const orderTypeExpr = sql<"limit" | "market" | null>`coalesce(${j.orderType}, ${detectedOrderExpr})`;
+const sgn = sql`(case when ${t.direction} = 'long' then 1 else -1 end)`;
+/** 2R minimum: your answer, else planned reward:risk ≥ 2 from entry, stop and target (mirrors autoTwoR) */
+export const twoRExpr = sql<number | null>`coalesce(${j.twoROk}, case when ${j.stopLoss} is not null
+  and ${j.takeProfit} is not null and ${t.avgEntry} is not null and (${t.avgEntry} - ${j.stopLoss}) * ${sgn} > 0
+  then (${j.takeProfit} - ${t.avgEntry}) / (${t.avgEntry} - ${j.stopLoss}) >= ${sql.raw(String(MIN_RR - 1e-9))} end)`;
+/** Stop loss set: your answer, else whether the trade has a stop */
+export const stopSetExpr = sql<number>`coalesce(${j.stopSet}, ${j.stopLoss} is not null)`;
+
+const inList = (keys: readonly string[]) => sql`(${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`;
+const jsonHasAny = (col: SQLWrapper, keys: readonly string[]) =>
+  sql`exists (select 1 from json_each(${col}) je where je.value in ${inList(keys)})`;
+
+/** One search term against your system's option labels (stored by key): criteria, trade type, reacting/predicting,
+ *  order type and the rules you marked broken. */
+function systemTextMatch(term: string): SQL[] {
+  const c: SQL[] = [];
+  const crit = keysMatching(A_TIER_LABEL, term);
+  if (crit.length) c.push(jsonHasAny(j.aTierCriteria, crit));
+  const style = keysMatching(TRADE_STYLE_LABEL, term);
+  if (style.length) c.push(sql`${j.tradeStyle} in ${inList(style)}`);
+  const approach = keysMatching(ENTRY_APPROACH_LABEL, term);
+  if (approach.length) c.push(sql`${j.entryApproach} in ${inList(approach)}`);
+  const order = keysMatching(ORDER_TYPE_LABEL, term);
+  if (order.length) c.push(sql`${orderTypeExpr} in ${inList(order)}`);
+  const broke = keysMatching(RULE_BREAK_LABEL, term);
+  if (broke.length) c.push(jsonHasAny(j.rulesBroken, broke));
+  return c;
+}
 
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const like = (col: SQLWrapper, p: string) => sql`lower(coalesce(${col}, '')) like ${p} escape '\\'`;
@@ -135,6 +179,14 @@ function filterConditions(
   if (f.grade) c.push(eq(j.grade, f.grade));
   if (f.session) c.push(eq(j.session, f.session));
   if (f.type) c.push(eq(j.tradeType, f.type));
+  if (f.crit) c.push(jsonHasAny(j.aTierCriteria, [f.crit]));
+  if (f.style) c.push(eq(j.tradeStyle, f.style));
+  if (f.approach) c.push(eq(j.entryApproach, f.approach));
+  if (f.order) c.push(sql`${orderTypeExpr} = ${f.order}`);
+  if (f.broke) c.push(jsonHasAny(j.rulesBroken, [f.broke]));
+  if (f.twoR) c.push(sql`${twoRExpr} = ${f.twoR === "yes" ? 1 : 0}`);
+  if (f.stopSet) c.push(sql`${stopSetExpr} = ${f.stopSet === "yes" ? 1 : 0}`);
+  if (f.sizing) c.push(eq(j.sizingOk, f.sizing === "yes"));
   if (f.period) {
     const r = periodRange(f.period, now, tz);
     if (r.from !== null) c.push(gte(t.entryTime, r.from));
@@ -158,7 +210,7 @@ function filterConditions(
   if (f.minR !== undefined) c.push(sql`${rExpr} >= ${f.minR}`);
   if (f.maxR !== undefined) c.push(sql`${rExpr} <= ${f.maxR}`);
   // full-text: every term must appear in some field (see src/lib/search.ts)
-  for (const term of parseSearch(f.q)) c.push(tradeTextMatch(likePattern(term)));
+  for (const term of parseSearch(f.q)) c.push(or(tradeTextMatch(likePattern(term)), ...systemTextMatch(term))!);
   return c;
 }
 

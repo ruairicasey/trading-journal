@@ -48,11 +48,11 @@ test("review flow: tick a strategy's rules, the answer follows, and the playbook
     const list = page.getByTestId("rules-checklist");
     await expect(list.getByRole("listitem")).toHaveCount(2);
     const answer = (name: string) =>
-      page.getByRole("radiogroup", { name: "Rules followed" }).getByRole("radio", { name });
+      page.getByRole("radiogroup", { name: "Rules followed", exact: true }).getByRole("radio", { name });
     const mark = (rule: string, m: "Kept" | "Broke") =>
       list.getByRole("group", { name: rule }).getByRole("button", { name: m });
     const answered = await page
-      .getByRole("radiogroup", { name: "Rules followed" })
+      .getByRole("radiogroup", { name: "Rules followed", exact: true })
       .getByRole("radio", { checked: true })
       .count();
 
@@ -61,7 +61,7 @@ test("review flow: tick a strategy's rules, the answer follows, and the playbook
     await expect(mark("Bias agrees", "Kept")).toHaveAttribute("aria-pressed", "true");
     expect(
       await page
-        .getByRole("radiogroup", { name: "Rules followed" })
+        .getByRole("radiogroup", { name: "Rules followed", exact: true })
         .getByRole("radio", { checked: true })
         .count(),
     ).toBe(answered);

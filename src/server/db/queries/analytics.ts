@@ -4,7 +4,8 @@ import type { AnalyticsTrade } from "../../../lib/analytics/types";
 import { classifyStopMoves } from "../../../lib/stop-moves";
 import type { DB } from "../client";
 import * as s from "../schema";
-import { rExpr } from "./trades";
+import { orderTypeExpr, rExpr } from "./trades";
+import { A_TIER_CRITERIA, autoTwoR, cleanKeys, plannedRR, RULE_BREAKS } from "../../../lib/criteria";
 
 const t = s.trades;
 const j = s.tradeJournal;
@@ -54,6 +55,15 @@ export async function analyticsTrades(
       emotionAfterId: j.emotionAfterId,
       stopLoss: j.stopLoss,
       avgEntry: t.avgEntry,
+      takeProfit: j.takeProfit,
+      aTierCriteria: j.aTierCriteria,
+      tradeStyle: j.tradeStyle,
+      entryApproach: j.entryApproach,
+      orderType: opts.light ? sql<null>`null` : orderTypeExpr,
+      rulesBroken: j.rulesBroken,
+      twoROk: j.twoROk,
+      stopSetAnswer: j.stopSet,
+      sizingOk: j.sizingOk,
     })
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
@@ -146,8 +156,13 @@ export async function analyticsTrades(
     return e.orderType.toLowerCase().includes("take profit") ? "tp" : "stop";
   };
   return rows.map(
-    ({ flags, stopLoss, avgEntry, reviewedAt, exitReasonId, emotionBeforeId, emotionAfterId, ...r }) => ({
+    ({ flags, stopLoss, avgEntry, takeProfit, reviewedAt, exitReasonId, emotionBeforeId, emotionAfterId, twoROk, stopSetAnswer, ...r }) => ({
       ...r,
+      aTierCriteria: cleanKeys(A_TIER_CRITERIA, r.aTierCriteria),
+      rulesBroken: cleanKeys(RULE_BREAKS, r.rulesBroken),
+      orderType: r.orderType ?? null,
+      twoR: twoROk ?? autoTwoR(plannedRR(r.direction, avgEntry, stopLoss, takeProfit)),
+      stopSet: stopSetAnswer ?? stopLoss != null,
       reviewed: reviewedAt != null,
       hasExitReason: exitReasonId != null,
       hasEmotions: emotionBeforeId != null && emotionAfterId != null,

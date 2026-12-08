@@ -109,3 +109,26 @@ Cloudflare Worker cron trigger as the primary sync scheduler (moved up from Phas
   mark (met / on pace / behind), trades opened against the cap (open trades count), reviewed share of closed trades,
   days left, and how many of the last six full months hit each goal (none before the journal start or the first trade).
   Calendar months in your timezone, over the whole account. `npm run debug:insights` prints the states and counts.
+
+## Phase 4: my own trading system
+
+Personalising the journal to one trading system, item by item, in this order.
+
+1. Trade criteria on every trade: A Tier Criteria (six fixed options, replacing the generic checklist), trade type
+   (Scalp, MTF, HTF swing, Generational), reacting or predicting (separate from planned / reactive), order type (Limit or
+   Market, from the fills, editable), which rule broke, 2R minimum (from entry, stop and target, overridable), stop loss set
+   (ticked when a stop exists, overridable), sizing rules followed (manual). Selectable in the Edit form and the review
+   flow, searchable, filterable and in Analytics. Rules followed stays and is checked against these.
+2. Daily prep page: one entry per local day (BTC: HTF VWAP, MTF VWAP, HTF range levels, flow, A Tier Setups; alts /
+   TradFi spaghetti; on chain; a "Set alerts + journal" tick), a status, copy from the previous day, past entries by date
+   and a dashboard indicator for today.
+3. Automatic setup tier from the criteria ticked: 2 = A, 3+ = A+, fewer = not an A tier setup; on the trade, the list
+   and in Analytics.
+4. Was it in the prep: link each trade to that day's prep and mark whether it was one of the A Tier Setups listed;
+   in-prep vs not-in-prep counts and results.
+5. Generational thesis gate: a Generational trade needs a written thesis in its rationale to count as rule-compliant.
+6. Breakeven at 1.5R (only if simple with the stop-move history and max R reached): flag trades that reached +1.5R
+   without the stop at breakeven or better, and winners that closed as losers; both as insights.
+
+Not wanted: automatic sizing checks by trade type, trade source or copy-trading tracking, prop firm drawdown guardrails,
+stop distance checks, anything for on-chain trades.

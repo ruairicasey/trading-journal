@@ -1,6 +1,7 @@
 import type { ClosedTrade } from "../stats";
 import type { StopClass } from "../stop-moves";
 import type { RulesCheck } from "../rules-check";
+import type { ATierCriterion, EntryApproach, OrderType, RuleBreak, TradeStyle } from "../criteria";
 
 export type AnalyticsTrade = ClosedTrade & {
   coin: string;
@@ -32,6 +33,16 @@ export type AnalyticsTrade = ClosedTrade & {
   hasEmotions: boolean;
   /** mistakes you tagged */
   mistakes: { id: string; label: string }[];
+  /** your system (src/lib/criteria.ts); optional so older fixtures stay valid. twoR and stopSet are your answer,
+   *  else the auto value; orderType yours, else from the fills */
+  aTierCriteria?: ATierCriterion[];
+  tradeStyle?: TradeStyle | null;
+  entryApproach?: EntryApproach | null;
+  orderType?: OrderType | null;
+  rulesBroken?: RuleBreak[];
+  twoR?: boolean | null;
+  stopSet?: boolean;
+  sizingOk?: boolean | null;
   /** what you did with the stop (see src/lib/stop-moves.ts); null without a stop loss */
   stopClass: StopClass | null;
 };

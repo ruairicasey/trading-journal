@@ -1,3 +1,4 @@
+import { systemFilterLabel } from "@/lib/criteria";
 import Link from "next/link";
 import { ListOrdered, SearchX } from "lucide-react";
 import { X } from "lucide-react";
@@ -95,6 +96,8 @@ export default async function TradesPage({
     if (k === "grade") return `Grade ${v}`;
     if (k === "type") return v === "planned" ? "Planned setups" : "Reactive";
     if (k === "missing") return MISSING_LABELS[v as MissingKind]?.short ?? String(v);
+    const sys = systemFilterLabel(k, v);
+    if (sys) return sys;
     return String(v);
   };
   const pills = FILTER_KEYS.filter((k) => filters[k] !== undefined);

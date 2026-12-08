@@ -107,7 +107,7 @@ test.describe("Edit trade: Analysis and Notes (demo data)", () => {
     await page.getByLabel("Add tag").press("Enter");
     await expect(page.getByTestId("tags")).toContainText("#e2e-tag");
     const partial = page
-      .getByRole("radiogroup", { name: "Rules followed" })
+      .getByRole("radiogroup", { name: "Rules followed", exact: true })
       .getByRole("radio", { name: "Partial" });
     if ((await partial.getAttribute("aria-checked")) !== "true") await partial.click();
     await saved(page);
@@ -147,7 +147,7 @@ test.describe("Edit trade: Analysis and Notes (demo data)", () => {
     await expect(page.getByLabel("Trade rationale")).toHaveValue("Reclaim of VAL after a sweep; e2e note.");
     await expect(page.getByTestId("tags")).toContainText("#e2e-tag");
     await expect(
-      page.getByRole("radiogroup", { name: "Rules followed" }).getByRole("radio", { name: "Partial" }),
+      page.getByRole("radiogroup", { name: "Rules followed", exact: true }).getByRole("radio", { name: "Partial" }),
     ).toHaveAttribute("aria-checked", "true");
     await expect(shots).toHaveCount(before + 2);
     await expect(shots.last().getByLabel("Screenshot caption")).toHaveValue("Pasted exit");

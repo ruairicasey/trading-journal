@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { GRADES, TRADE_TYPES } from "../../lib/enums";
+import { A_TIER_CRITERIA, ENTRY_APPROACHES, ORDER_TYPES, RULE_BREAKS, TRADE_STYLES } from "../../lib/criteria";
 import { MISSING_KINDS } from "../../lib/missing";
 import { PERIODS } from "../../lib/periods";
 
@@ -34,6 +35,16 @@ const FilterSchema = z.object({
   grade: z.enum(GRADES).optional().catch(undefined),
   session: z.string().max(40).optional().catch(undefined),
   type: z.enum(TRADE_TYPES).optional().catch(undefined),
+  /** your system (src/lib/criteria.ts): has this A Tier criterion, trade type, reacting/predicting, order type
+   *  (yours, else from the fills), marked this rule broken, and the 2R / stop set (yours, else auto) / sizing answers */
+  crit: z.enum(A_TIER_CRITERIA).optional().catch(undefined),
+  style: z.enum(TRADE_STYLES).optional().catch(undefined),
+  approach: z.enum(ENTRY_APPROACHES).optional().catch(undefined),
+  order: z.enum(ORDER_TYPES).optional().catch(undefined),
+  broke: z.enum(RULE_BREAKS).optional().catch(undefined),
+  twoR: z.enum(["yes", "no"]).optional().catch(undefined),
+  stopSet: z.enum(["yes", "no"]).optional().catch(undefined),
+  sizing: z.enum(["yes", "no"]).optional().catch(undefined),
   period: z.enum(PERIODS).optional().catch(undefined),
   from: date.optional().catch(undefined),
   to: date.optional().catch(undefined),
@@ -67,6 +78,14 @@ export const FILTER_KEYS = [
   "grade",
   "session",
   "type",
+  "crit",
+  "style",
+  "approach",
+  "order",
+  "broke",
+  "twoR",
+  "stopSet",
+  "sizing",
   "period",
   "from",
   "to",

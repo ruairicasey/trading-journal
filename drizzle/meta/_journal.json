@@ -120,6 +120,13 @@
       "when": 1795580523554,
       "tag": "0016_lighter",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796708437600,
+      "tag": "0017_trade_criteria",
+      "breakpoints": true
     }
   ]
 }

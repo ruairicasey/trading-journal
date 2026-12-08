@@ -7,7 +7,8 @@ export type Row<T extends string> = Record<T, number | null>;
 export type AnalysisDraft = NonNullable<BasicInput["analysis"]>;
 export type NotesDraft = NonNullable<BasicInput["notes"]>;
 
-export type Draft = Omit<BasicInput, "tpPartials" | "manual" | "analysis" | "notes"> & {
+export type Draft = Omit<BasicInput, "tpPartials" | "manual" | "analysis" | "notes" | "system"> & {
+  system: NonNullable<BasicInput["system"]>;
   tpPartials: Row<"price" | "pct">[];
   manual?: Omit<NonNullable<BasicInput["manual"]>, "dca"> & { dca: Row<"price" | "size">[] };
   analysis: AnalysisDraft;
@@ -38,6 +39,7 @@ export function initialDraft(data: TradeEditData): Draft {
     tradeType: journal?.tradeType ?? null,
     feeOverride: journal?.feeOverride ?? null,
     checklist: data.checklistIds,
+    system: data.system,
     tpPartials: data.tpPartials,
     analysis: {
       entryTimeframe: journal?.entryTimeframe ?? null,
@@ -105,8 +107,10 @@ export type ProtectionState = TradeEditData["protection"];
 export type ProtectionField = "stopLoss" | "takeProfit" | "tpPartials";
 
 /** Baseline of the auto-detectable fields as last loaded/saved (see ProtectionBaseSchema). */
-export function protectionBase(d: Pick<Draft, "stopLoss" | "takeProfit" | "tpPartials">) {
+export function protectionBase(d: Pick<Draft, "stopLoss" | "takeProfit" | "tpPartials"> & { system?: Draft["system"] }) {
   return {
+    // the system fields too: the server writes only the ones changed since (src/server/trades/journal.ts)
+    system: d.system,
     stopLoss: d.stopLoss,
     takeProfit: d.takeProfit,
     tpPartials: d.tpPartials.filter((r) => r.price !== null && r.pct !== null) as { price: number; pct: number }[],

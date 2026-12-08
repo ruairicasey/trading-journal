@@ -7,6 +7,7 @@
  * metrics are recomputed here from the entered values.
  */
 import { RulesCheckSchema } from "../../lib/rules-check";
+import { A_TIER_CRITERIA, cleanKeys, ENTRY_APPROACHES, ORDER_TYPES, orderTypeFromCrossed, RULE_BREAKS, TRADE_STYLES } from "../../lib/criteria";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
@@ -19,6 +20,21 @@ import { resolveMarket } from "./manual";
 const num = z.number().finite();
 const price = num.positive().max(1e12);
 const id = z.string().min(1).max(64);
+
+/** Your system's criteria (src/lib/criteria.ts). Shared by the Edit form and the review flow. */
+export const SystemFieldsSchema = z.object({
+  aTierCriteria: z.array(z.enum(A_TIER_CRITERIA)).max(A_TIER_CRITERIA.length),
+  tradeStyle: z.enum(TRADE_STYLES).nullable(),
+  entryApproach: z.enum(ENTRY_APPROACHES).nullable(),
+  /** null = from the fills */
+  orderType: z.enum(ORDER_TYPES).nullable(),
+  rulesBroken: z.array(z.enum(RULE_BREAKS)).max(RULE_BREAKS.length),
+  /** null = not answered (the auto value shows instead) */
+  twoROk: z.boolean().nullable(),
+  stopSet: z.boolean().nullable(),
+  sizingOk: z.boolean().nullable(),
+});
+export type SystemFields = z.infer<typeof SystemFieldsSchema>;
 
 export const BasicInputSchema = z.object({
   accountId: id,
@@ -76,8 +92,52 @@ export const BasicInputSchema = z.object({
       mistakes: z.array(id).max(100),
     })
     .optional(),
+  /** absent from an older client: what's stored stays */
+  system: SystemFieldsSchema.optional(),
 });
 export type BasicInput = z.infer<typeof BasicInputSchema>;
+
+
+/** The stored system fields as the forms edit them (unknown keys from an older list are dropped). */
+export function systemFieldsOf(j: Partial<typeof s.tradeJournal.$inferSelect> | null | undefined): SystemFields {
+  return {
+    aTierCriteria: cleanKeys(A_TIER_CRITERIA, j?.aTierCriteria),
+    tradeStyle: j?.tradeStyle ?? null,
+    entryApproach: j?.entryApproach ?? null,
+    orderType: j?.orderType ?? null,
+    rulesBroken: cleanKeys(RULE_BREAKS, j?.rulesBroken),
+    twoROk: j?.twoROk ?? null,
+    stopSet: j?.stopSet ?? null,
+    sizingOk: j?.sizingOk ?? null,
+  };
+}
+
+/**
+ * What a save should write for the system fields: only what you changed against the values the page loaded (`base`).
+ * Lists apply your additions and removals to what's stored now, so a tick made elsewhere in the meantime survives.
+ */
+export function systemChanges(next: SystemFields, base: SystemFields, stored: SystemFields): Partial<SystemFields> {
+  const n = systemSet(next);
+  const b = systemSet(base);
+  const out: Partial<SystemFields> = {};
+  const merge = <K extends string>(list: readonly K[], nv: K[], bv: K[], sv: K[]) => {
+    const removed = new Set(bv.filter((x) => !nv.includes(x)));
+    return cleanKeys(list, [...sv.filter((x) => !removed.has(x)), ...nv.filter((x) => !bv.includes(x))]);
+  };
+  if (JSON.stringify(n.aTierCriteria) !== JSON.stringify(b.aTierCriteria))
+    out.aTierCriteria = merge(A_TIER_CRITERIA, n.aTierCriteria, b.aTierCriteria, stored.aTierCriteria);
+  if (JSON.stringify(n.rulesBroken) !== JSON.stringify(b.rulesBroken))
+    out.rulesBroken = merge(RULE_BREAKS, n.rulesBroken, b.rulesBroken, stored.rulesBroken);
+  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk"] as const) {
+    if (n[k] !== b[k]) (out as Record<string, unknown>)[k] = n[k];
+  }
+  return out;
+}
+
+/** A save payload's system fields, normalised (list order, no repeats). */
+export function systemSet(v: SystemFields) {
+  return { ...v, aTierCriteria: cleanKeys(A_TIER_CRITERIA, v.aTierCriteria), rulesBroken: cleanKeys(RULE_BREAKS, v.rulesBroken) };
+}
 
 /**
  * What the form last loaded/saved for the auto-detectable fields. A field counts as edited by the user
@@ -88,6 +148,8 @@ export const ProtectionBaseSchema = z.object({
   stopLoss: num.nullable(),
   takeProfit: num.nullable(),
   tpPartials: z.array(z.object({ price: num, pct: num })).max(20),
+  /** the system fields as the page loaded them: only the ones you changed are written */
+  system: SystemFieldsSchema.optional(),
 });
 export type ProtectionBase = z.infer<typeof ProtectionBaseSchema>;
 export const TradeInputSchema = BasicInputSchema;
@@ -165,9 +227,16 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
       .limit(200),
     db.select().from(s.screenshots).where(eq(s.screenshots.tradeId, tradeId)).orderBy(asc(s.screenshots.sort), asc(s.screenshots.createdAt)),
   ]);
-  const [detected, moves] = await Promise.all([
+  const [detected, moves, firstEntry] = await Promise.all([
     detectForTrade(db, trade),
     db.select().from(s.stopMoves).where(eq(s.stopMoves.tradeId, tradeId)).orderBy(asc(s.stopMoves.time), asc(s.stopMoves.id)),
+    db
+      .select({ crossed: s.fills.crossed })
+      .from(s.tradeFills)
+      .innerJoin(s.fills, and(eq(s.fills.walletId, s.tradeFills.walletId), eq(s.fills.tid, s.tradeFills.tid)))
+      .where(and(eq(s.tradeFills.tradeId, tradeId), eq(s.tradeFills.role, "entry")))
+      .orderBy(asc(s.tradeFills.time), asc(s.tradeFills.tid))
+      .limit(1),
   ]);
   const used = new Set(vocab.map((v) => v.itemId));
   for (const k of ["emotionBeforeId", "emotionAfterId", "exitReasonId"] as const) if (journal?.[k]) used.add(journal[k]!);
@@ -193,6 +262,9 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
     screenshots: shots.map((x) => ({ id: x.id, url: `/api/files/${x.storageKey}`, caption: x.caption, width: x.width, height: x.height })),
     trade,
     journal: journal ?? null,
+    system: systemFieldsOf(journal),
+    /** order type implied by the first entry fill; null for manual and cTrader trades */
+    detectedOrderType: orderTypeFromCrossed(firstEntry[0]?.crossed),
     checklistIds: [...checked],
     tpPartials: partials.filter((p) => p.kind === "tp").map((p) => ({ price: p.price, pct: p.pct ?? 0 })),
     dca: partials.filter((p) => p.kind === "entry").map((p) => ({ price: p.price, size: p.sizeUnits ?? 0 })),
@@ -373,6 +445,11 @@ export async function saveTradeBasic(
       session: input.session || null,
       tradeType: input.tradeType,
       ...manualJournal,
+      ...(input.system
+        ? base.system
+          ? systemChanges(input.system, base.system, systemFieldsOf(existingJournal))
+          : systemSet(input.system)
+        : {}),
       ...(input.analysis
         ? {
             entryTimeframe: input.analysis.entryTimeframe,

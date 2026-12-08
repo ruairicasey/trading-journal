@@ -29,6 +29,7 @@ import { createStrategyAction } from "@/app/(app)/trades/[id]/actions";
 import { Field, Locked, NumberInput, Section, Segmented } from "./fields";
 import { PartialsHint, ProtectionHint } from "./protection";
 import { StopMoveHistory } from "./stop-move-history";
+import { CriteriaFields } from "./system-fields";
 import type { Draft, FormProps, ProtectionField, ProtectionState, Row } from "./types";
 import { Direction } from "@/components/trades/direction";
 
@@ -42,6 +43,7 @@ type Props = FormProps & {
   protection: ProtectionState;
   onRevert: (f: ProtectionField) => Promise<void>;
   onStopMoves: (rows: ProtectionState["stopMoves"]) => void;
+  onSystem: (p: Partial<Draft["system"]>) => void;
 };
 
 export function BasicTab({
@@ -56,6 +58,7 @@ export function BasicTab({
   protection,
   onRevert,
   onStopMoves,
+  onSystem,
 }: Props) {
   const t = data.trade;
   const m = draft.manual;
@@ -393,6 +396,11 @@ export function BasicTab({
         />
       </Section>
 
+      {/* ── Your system's criteria ── */}
+      <Section title="A Tier setup" className="lg:col-span-2">
+        <CriteriaFields value={draft.system} onChange={onSystem} detectedOrderType={data.detectedOrderType} />
+      </Section>
+
       {/* ── More details ── */}
       <MoreDetails
         defaultOpen={
@@ -445,9 +453,9 @@ export function BasicTab({
                 </Locked>
               </Field>
             )}
-            <Field label="Trade type">
+            <Field label="Planned / reactive">
               <Segmented
-                aria-label="Trade type"
+                aria-label="Planned or reactive"
                 value={draft.tradeType}
                 onChange={(v) => update({ tradeType: v })}
                 options={[
@@ -522,11 +530,14 @@ export function BasicTab({
             </Field>
           </div>
 
-          <Checklist
-            items={data.checklistItems}
-            checked={draft.checklist}
-            onChange={(checklist) => update({ checklist })}
-          />
+          {/* the generic checklist gave way to A Tier Criteria; trades that already have ticks keep showing them */}
+          {draft.checklist.length > 0 && (
+            <Checklist
+              items={data.checklistItems}
+              checked={draft.checklist}
+              onChange={(checklist) => update({ checklist })}
+            />
+          )}
         </div>
       </MoreDetails>
     </div>
@@ -748,7 +759,7 @@ function MoreDetails({ children, defaultOpen }: { children: React.ReactNode; def
         >
           More details
           <span className="text-muted-foreground flex items-center gap-1 text-xs font-normal">
-            Partial entries, take profits, fees, timing, session, trade type, checklist
+            Partial entries, take profits, fees, timing, session, planned / reactive
             <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
           </span>
         </button>

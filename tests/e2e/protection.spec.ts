@@ -23,7 +23,7 @@ test("auto-detected stop loss: hint, stop moves, user edit wins, revert to auto"
   await page.goto(`/trades/${id}`);
   await page.waitForLoadState("networkidle");
 
-  const input = page.getByLabel("Stop loss");
+  const input = page.getByLabel("Stop loss", { exact: true });
   await expect(input).toHaveValue(String(sl));
   await expect(page.getByTestId("stopLoss-auto")).toContainText("Auto from your stop order");
   await expect(page.getByTestId("stop-moves")).toContainText("initial");
@@ -42,6 +42,6 @@ test("auto-detected stop loss: hint, stop moves, user edit wins, revert to auto"
   await expect(page.getByTestId("stopLoss-auto")).toContainText("Auto from your stop order");
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(page.getByLabel("Stop loss")).toHaveValue(String(sl));
+  await expect(page.getByLabel("Stop loss", { exact: true })).toHaveValue(String(sl));
   await expect(page.getByTestId("stopLoss-auto")).toContainText("Auto from your stop order");
 });

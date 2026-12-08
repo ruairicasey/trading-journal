@@ -1,0 +1,265 @@
+import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { eq } from "drizzle-orm";
+import { useTempDb } from "./helpers/db";
+import { getDb } from "@/server/db/client";
+import { runMigrations, seedDefaults } from "@/server/db/bootstrap";
+import * as s from "@/server/db/schema";
+import { insertFills, rebuildTrades } from "@/server/reconstruct/persist";
+import { loadTradeForEdit, saveTradeBasic, type BasicInput, type SystemFields } from "@/server/trades/journal";
+import { saveTradeReview, type ReviewFields } from "@/server/trades/review";
+import { listTrades } from "@/server/db/queries/trades";
+import { analyticsTrades } from "@/server/db/queries/analytics";
+import { parseFilters } from "@/server/trades/filters";
+import { setupBreakdowns } from "@/lib/analytics/setup";
+import { riskBreakdowns } from "@/lib/analytics/risk";
+import {
+  autoTwoR,
+  cleanKeys,
+  impliedBreaks,
+  keysMatching,
+  plannedRR,
+  RULE_BREAKS,
+  rulesConflicts,
+  systemFilterLabel,
+  TRADE_STYLE_LABEL,
+} from "@/lib/criteria";
+import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
+
+describe("criteria helpers", () => {
+  test("2R minimum from entry, stop and target", () => {
+    expect(plannedRR("long", 100, 95, 110)).toBe(2);
+    expect(autoTwoR(plannedRR("long", 100, 95, 110))).toBe(true);
+    expect(autoTwoR(plannedRR("short", 100, 105, 91))).toBe(false); // 1.8R
+    expect(autoTwoR(plannedRR("long", 100, null, 110))).toBeNull();
+    expect(autoTwoR(plannedRR("long", 100, 105, 110))).toBeNull(); // stop on the wrong side
+    // float noise just under 2 still counts
+    expect(autoTwoR(plannedRR("long", 0.3, 0.2, 0.5))).toBe(true);
+  });
+
+  test("No answers imply broken rules; Yes with a break is flagged, never changed", () => {
+    expect(impliedBreaks({ twoR: false, stopSet: true, sizingOk: false })).toEqual(["two_r", "sizing"]);
+    expect(impliedBreaks({ twoR: null, stopSet: null, sizingOk: null })).toEqual([]);
+    const base = { rulesBroken: [], twoR: true, stopSet: true, sizingOk: true } as const;
+    expect(rulesConflicts({ ...base, rulesFollowed: "yes" })).toEqual([]);
+    expect(rulesConflicts({ ...base, rulesFollowed: "yes", stopSet: false })).toEqual(["Stop Loss"]);
+    expect(rulesConflicts({ ...base, rulesFollowed: "yes", rulesBroken: ["a_tier_setup"] })).toEqual([
+      "A Tier Setup (at least 2 criteria)",
+    ]);
+    expect(rulesConflicts({ ...base, rulesFollowed: "partial", rulesBroken: ["sizing"] })).toEqual([]);
+  });
+
+  test("search keys, cleaning and filter labels", () => {
+    expect(keysMatching(TRADE_STYLE_LABEL, "SWING")).toEqual(["htf_swing"]);
+    expect(cleanKeys(RULE_BREAKS, ["sizing", "gone", "two_r", "sizing"])).toEqual(["two_r", "sizing"]);
+    expect(systemFilterLabel("broke", "sizing")).toBe("Broke: Sizing");
+    expect(systemFilterLabel("twoR", "no")).toBe("2R minimum: No");
+    expect(systemFilterLabel("crit", "hvb")).toBe("HVBs");
+    expect(systemFilterLabel("grade", "A")).toBeNull();
+  });
+});
+
+describe("criteria on trades", () => {
+  let accountId: string;
+  let walletId: string;
+  const TZ = "Australia/Melbourne";
+
+  beforeAll(async () => {
+    useTempDb();
+    const db = getDb();
+    await runMigrations(db);
+    await seedDefaults(db);
+    accountId = (await db.select().from(s.accounts))[0].id;
+  });
+
+  beforeEach(async () => {
+    resetTids();
+    const db = getDb();
+    for (const t of [s.tradePartials, s.tradeVocab, s.tradeJournal, s.tradeFills, s.trades, s.fills, s.wallets]) await db.delete(t);
+    [{ id: walletId }] = await db.insert(s.wallets).values({ accountId, address: DEMO_WALLET }).returning({ id: s.wallets.id });
+  });
+
+  const base = (over: Partial<BasicInput> = {}): BasicInput => ({
+    accountId,
+    strategyId: null,
+    stopLoss: null,
+    takeProfit: null,
+    sizeMode: "position",
+    plannedRiskUsd: null,
+    leverageOverride: null,
+    session: null,
+    tradeType: null,
+    feeOverride: null,
+    checklist: [],
+    tpPartials: [],
+    ...over,
+  });
+  const none: SystemFields = {
+    aTierCriteria: [],
+    tradeStyle: null,
+    entryApproach: null,
+    orderType: null,
+    rulesBroken: [],
+    twoROk: null,
+    stopSet: null,
+    sizingOk: null,
+  };
+
+  /** two closed BTC longs: the first opened with a maker (limit) fill, the second with a taker (market) fill */
+  async function twoTrades() {
+    const db = getDb();
+    await insertFills(db, walletId, [
+      ...sim("BTC").buy("0.5", 60000, 0, { fee: "-0.5" }).sell("0.5", 61000, 30).fills,
+      ...sim("BTC").buy("0.5", 60000, 60).sell("0.5", 59000, 90).fills,
+    ]);
+    await rebuildTrades(db, { walletId, accountId });
+    const rows = await db.select().from(s.trades).orderBy(s.trades.entryTime);
+    return rows.map((r) => r.id);
+  }
+  const ids = async (p: Record<string, string>) =>
+    (await listTrades(getDb(), accountId, parseFilters(p), { tz: TZ })).rows.map((r) => r.id).sort();
+
+  test("saves and loads; order type from the first entry fill; an older client leaves them alone", async () => {
+    const db = getDb();
+    const [limitTrade, marketTrade] = await twoTrades();
+    const sys: SystemFields = {
+      ...none,
+      aTierCriteria: ["weekly_ema", "sr", "weekly_ema"],
+      tradeStyle: "mtf",
+      entryApproach: "reacting",
+      rulesBroken: ["sizing"],
+      sizingOk: false,
+    };
+    expect((await saveTradeBasic(db, accountId, limitTrade, { ...base(), system: sys })).ok).toBe(true);
+    const loaded = (await loadTradeForEdit(db, accountId, limitTrade))!;
+    expect(loaded.system).toEqual({ ...sys, aTierCriteria: ["sr", "weekly_ema"] }); // list order, no repeats
+    expect(loaded.detectedOrderType).toBe("limit");
+    expect((await loadTradeForEdit(db, accountId, marketTrade))!.detectedOrderType).toBe("market");
+    // a save without `system` (an older page) keeps what's stored
+    await saveTradeBasic(db, accountId, limitTrade, base({ session: "London" }));
+    expect((await loadTradeForEdit(db, accountId, limitTrade))!.system.tradeStyle).toBe("mtf");
+  });
+
+  test("filters, search and breakdowns use your answer, else the auto value", async () => {
+    const db = getDb();
+    const [a, b] = await twoTrades();
+    // a: 2R planned (stop 59500, target 61000), criteria, generational; b: 1R planned, no stop answer → auto "has stop"
+    await saveTradeBasic(db, accountId, a, {
+      ...base({ stopLoss: 59500, takeProfit: 61000 }),
+      system: { ...none, aTierCriteria: ["hvb", "trader"], tradeStyle: "generational" },
+    });
+    await saveTradeBasic(db, accountId, b, {
+      ...base({ stopLoss: 59000, takeProfit: 61000 }),
+      system: { ...none, orderType: "limit", rulesBroken: ["two_r"], sizingOk: true },
+    });
+    expect(await ids({ twoR: "yes" })).toEqual([a]);
+    expect(await ids({ twoR: "no" })).toEqual([b]);
+    expect(await ids({ stopSet: "yes" })).toEqual([a, b].sort());
+    expect(await ids({ crit: "hvb" })).toEqual([a]);
+    expect(await ids({ style: "generational" })).toEqual([a]);
+    expect(await ids({ order: "limit" })).toEqual([a, b].sort()); // a from its maker fill, b your answer
+    expect(await ids({ broke: "two_r" })).toEqual([b]);
+    expect(await ids({ sizing: "yes" })).toEqual([b]);
+    expect(await ids({ q: "HVBs" })).toEqual([a]);
+    expect(await ids({ q: "generational" })).toEqual([a]);
+    expect(await ids({ q: "2R minimum" })).toEqual([b]);
+
+    // overriding the auto value
+    await saveTradeBasic(db, accountId, a, {
+      ...base({ stopLoss: 59500, takeProfit: 61000 }),
+      system: { ...none, aTierCriteria: ["hvb", "trader"], tradeStyle: "generational", twoROk: false, stopSet: false },
+    });
+    expect(await ids({ twoR: "no" })).toEqual([a, b].sort());
+    expect(await ids({ stopSet: "no" })).toEqual([a]);
+
+    const trades = await analyticsTrades(db, accountId);
+    const setup = setupBreakdowns(trades, { minN: 1 });
+    expect(setup["a-tier"].buckets.map((x) => [x.key, x.n])).toEqual([["hvb", 1], ["trader", 1]]);
+    expect(setup["a-tier-count"].buckets.map((x) => [x.key, x.n])).toEqual([["0", 1], ["2", 1]]);
+    expect(setup["order-type"].buckets.map((x) => [x.key, x.n])).toEqual([["limit", 2]]);
+    const risk = riskBreakdowns(trades, { minN: 1 }).breakdowns;
+    expect(risk["two-r"].buckets.map((x) => [x.key, x.n])).toEqual([["no", 2]]);
+    expect(risk["stop-set"].buckets.map((x) => [x.key, x.n])).toEqual([["yes", 1], ["no", 1]]);
+    expect(risk["rule-broken"].buckets.map((x) => [x.key, x.n])).toEqual([["two_r", 1], ["__none", 1]]);
+    // single-answer breakdowns add up to the total in count and net
+    for (const bd of [setup.style, setup.approach, setup["order-type"], setup["a-tier-count"], risk["two-r"], risk["stop-set"], risk.sizing]) {
+      expect(bd.buckets.reduce((n, x) => n + x.n, 0)).toBe(trades.length);
+      expect(bd.buckets.reduce((n, x) => n + x.net, 0)).toBeCloseTo(trades.reduce((n, t) => n + t.netPnl, 0), 6);
+    }
+  });
+
+  test("review flow writes only the system fields you changed", async () => {
+    const db = getDb();
+    const [a] = await twoTrades();
+    await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, tradeStyle: "scalp", sizingOk: true } });
+    const empty: ReviewFields = {
+      grade: null,
+      strategyId: null,
+      emotionBeforeId: null,
+      emotionAfterId: null,
+      exitReasonId: null,
+      mistakes: [],
+      postNotes: null,
+      rulesFollowed: null,
+      rulesCheck: null,
+    };
+    // the flow loaded the trade before the Edit form changed trade type to scalp: base still says null
+    const flowBase = { ...empty, system: none };
+    const res = await saveTradeReview(db, accountId, a, { ...flowBase, system: { ...none, entryApproach: "predicting" } }, flowBase);
+    expect(res.ok).toBe(true);
+    const j = (await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!;
+    expect(j).toMatchObject({ tradeStyle: "scalp", sizingOk: true, entryApproach: "predicting" });
+    // an older page (no system at all) changes none of them
+    await saveTradeReview(db, accountId, a, { ...empty, grade: "B" }, empty);
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!.entryApproach).toBe("predicting");
+  });
+
+  test("a stale page writes only what it changed; list ticks made elsewhere survive", async () => {
+    const db = getDb();
+    const [a] = await twoTrades();
+    const loaded = { ...none, aTierCriteria: ["daily_ema"] } as SystemFields;
+    await saveTradeBasic(db, accountId, a, { ...base(), system: loaded });
+    // elsewhere (the review flow) sets trade type and ticks HVBs
+    const empty: ReviewFields = {
+      grade: null,
+      strategyId: null,
+      emotionBeforeId: null,
+      emotionAfterId: null,
+      exitReasonId: null,
+      mistakes: [],
+      postNotes: null,
+      rulesFollowed: null,
+      rulesCheck: null,
+    };
+    await saveTradeReview(
+      db,
+      accountId,
+      a,
+      { ...empty, system: { ...loaded, tradeStyle: "scalp", aTierCriteria: ["hvb", "daily_ema"] } },
+      { ...empty, system: loaded },
+    );
+    // the Edit form, still on what it loaded, changes the stop and adds Weekly EMAs
+    const res = await saveTradeBasic(
+      db,
+      accountId,
+      a,
+      { ...base({ stopLoss: 59000 }), system: { ...loaded, aTierCriteria: ["daily_ema", "weekly_ema"] } },
+      { stopLoss: null, takeProfit: null, tpPartials: [], system: loaded },
+    );
+    expect(res.ok).toBe(true);
+    const j = (await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!;
+    expect(j.tradeStyle).toBe("scalp");
+    expect(j.aTierCriteria).toEqual(["hvb", "daily_ema", "weekly_ema"]);
+    // removing one keeps the others
+    await saveTradeBasic(
+      db,
+      accountId,
+      a,
+      { ...base({ stopLoss: 59000 }), system: { ...loaded, aTierCriteria: [] } },
+      { stopLoss: 59000, takeProfit: null, tpPartials: [], system: loaded },
+    );
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!.aTierCriteria).toEqual([
+      "hvb",
+      "weekly_ema",
+    ]);
+  });
+});

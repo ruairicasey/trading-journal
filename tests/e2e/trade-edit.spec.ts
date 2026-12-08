@@ -27,8 +27,8 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
     const stop = short ? entry * 1.01 : entry * 0.99;
 
     // clear any seeded stop first, then set ours
-    await page.getByLabel("Stop loss").fill("");
-    await page.getByLabel("Stop loss").fill(stop.toFixed(2));
+    await page.getByLabel("Stop loss", { exact: true }).fill("");
+    await page.getByLabel("Stop loss", { exact: true }).fill(stop.toFixed(2));
     await expect(page.getByTestId("sl-prompt")).toHaveCount(0);
     await expect(page.getByTestId("realized-r")).toHaveText(/R$/);
     await expect(page.getByText(/Risk \$/)).toBeVisible();
@@ -43,7 +43,7 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
 
     await page.reload();
     await page.waitForLoadState("networkidle");
-    await expect(page.getByLabel("Stop loss")).toHaveValue(String(Number(stop.toFixed(2))));
+    await expect(page.getByLabel("Stop loss", { exact: true })).toHaveValue(String(Number(stop.toFixed(2))));
     if (!(await page.getByRole("checkbox", { name: "Risk calculated" }).isVisible())) {
       await page.getByRole("button", { name: /More details/ }).click();
     }
@@ -98,7 +98,7 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
     await page.getByLabel("Exit price").fill("110");
     await page.getByLabel("Size in units").fill("5");
     await expect(page.getByLabel("Size in USD")).toHaveValue("500");
-    await page.getByLabel("Stop loss").fill("95");
+    await page.getByLabel("Stop loss", { exact: true }).fill("95");
     await expect(page.getByTestId("realized-r")).toHaveText("+2.00R");
     await page.getByRole("button", { name: /More details/ }).click();
     await page.getByLabel("Entry time").fill("2026-11-02T10:00");

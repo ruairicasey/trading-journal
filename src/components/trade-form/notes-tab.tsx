@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 import { MAX_TAGS, REFLECTION_PROMPTS } from "@/lib/journal-options";
 import { Field, Section, Segmented } from "./fields";
 import { RulesChecklist } from "./rules-checklist";
+import { RuleFields } from "./system-fields";
 import { Screenshots } from "./screenshots";
-import type { FormProps, NotesDraft } from "./types";
+import type { Draft, FormProps, NotesDraft } from "./types";
 import { ChipSelect, VocabPicker } from "./vocab-picker";
 
 const NONE = "__none";
@@ -21,9 +22,14 @@ type Props = Pick<FormProps, "data"> & {
   active: boolean;
   /** the trade's strategy (Basic tab), whose playbook rules you tick here */
   strategyId: string | null;
+  system: Draft["system"];
+  onSystem: (p: Partial<Draft["system"]>) => void;
+  /** planned reward:risk (2R minimum's auto value) and whether a stop is set */
+  rr: number | null;
+  hasStop: boolean;
 };
 
-export function NotesTab({ data, value: n, onChange, active, strategyId }: Props) {
+export function NotesTab({ data, value: n, onChange, active, strategyId, system, onSystem, rr, hasStop }: Props) {
   const [reflect, setReflect] = useState(Object.keys(n.reflection ?? {}).length > 0);
   return (
     <div className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
@@ -82,6 +88,10 @@ export function NotesTab({ data, value: n, onChange, active, strategyId }: Props
 
       <Section title="Screenshots" className="lg:col-span-2">
         <Screenshots tradeId={data.trade.id} initial={data.screenshots} pasteEnabled={active} />
+      </Section>
+
+      <Section title="Rules" className="lg:col-span-2" description="Your system's rules for this trade.">
+        <RuleFields value={system} onChange={onSystem} rr={rr} hasStop={hasStop} rulesFollowed={n.rulesFollowed} />
       </Section>
 
       <Section title="Review">

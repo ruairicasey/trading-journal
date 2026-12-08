@@ -49,6 +49,7 @@ import {
   type VocabKind,
 } from "../../lib/enums";
 import type { RulesCheck } from "../../lib/rules-check";
+import { ENTRY_APPROACHES, ORDER_TYPES, TRADE_STYLES } from "../../lib/criteria";
 
 export {
   ACCOUNT_TYPES,
@@ -532,6 +533,18 @@ export const tradeJournal = sqliteTable("trade_journal", {
   exitReasonId: text("exit_reason_id").references(() => vocabItems.id),
   emotionAfterId: text("emotion_after_id").references(() => vocabItems.id),
   processCompliant: integer("process_compliant", { mode: "boolean" }),
+  // Your system's criteria (src/lib/criteria.ts), stored by key. The yes/no answers are yours only: null = not answered,
+  // and the form then shows the auto value (2R from entry/stop/target, stop set from the stop loss).
+  aTierCriteria: text("a_tier_criteria", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** "Trade type": scalp / MTF / HTF swing / generational (tradeType above is planned vs reactive) */
+  tradeStyle: text("trade_style", { enum: TRADE_STYLES }),
+  entryApproach: text("entry_approach", { enum: ENTRY_APPROACHES }),
+  /** your pick; null = from the fills (first entry fill maker → limit, taker → market) */
+  orderType: text("order_type", { enum: ORDER_TYPES }),
+  rulesBroken: text("rules_broken", { mode: "json" }).$type<string[]>().notNull().default([]),
+  twoROk: integer("two_r_ok", { mode: "boolean" }),
+  stopSet: integer("stop_set", { mode: "boolean" }),
+  sizingOk: integer("sizing_ok", { mode: "boolean" }),
   // Manual-trade inputs (source=manual only)
   manualEntry: real("manual_entry"),
   manualExit: real("manual_exit"),

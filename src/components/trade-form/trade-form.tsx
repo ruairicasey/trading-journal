@@ -1,6 +1,8 @@
 "use client";
 
 import { afterStrategyChange } from "@/lib/rules-check";
+import { plannedRR } from "@/lib/criteria";
+import { weightedAvg } from "@/lib/trade-math";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AlertCircle, Check, Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -143,6 +145,10 @@ export function TradeForm(props: FormProps) {
     (patch: Partial<AnalysisDraft>) => setDraft((d) => ({ ...d, analysis: { ...d.analysis, ...patch } })),
     [],
   );
+  const updateSystem = useCallback(
+    (patch: Partial<Draft["system"]>) => setDraft((d) => ({ ...d, system: { ...d.system, ...patch } })),
+    [],
+  );
   const updateNotes = useCallback(
     (patch: Partial<NotesDraft>) => setDraft((d) => ({ ...d, notes: { ...d.notes, ...patch } })),
     [],
@@ -200,6 +206,13 @@ export function TradeForm(props: FormProps) {
     [],
   );
 
+  // the entry the Basic tab shows (manual: partial entries' average, else the typed entry)
+  const entry = draft.manual
+    ? draft.manual.dca.length
+      ? weightedAvg(draft.manual.dca)
+      : draft.manual.entry
+    : props.data.trade.avgEntry;
+
   return (
     <Tabs value={tab} onValueChange={setTab} className="gap-8">
       <div className="bg-sheet/95 border-rule sticky top-0 z-10 -mx-4 flex flex-nowrap items-end gap-3 border-b px-4 pt-2 backdrop-blur md:-mx-10 md:px-10">
@@ -243,6 +256,7 @@ export function TradeForm(props: FormProps) {
           protection={protection}
           onRevert={revert}
           onStopMoves={(rows) => setProtection((pr) => ({ ...pr, stopMoves: rows }))}
+          onSystem={updateSystem}
         />
       </TabsContent>
       <TabsContent value="analysis">
@@ -260,6 +274,10 @@ export function TradeForm(props: FormProps) {
           onChange={updateNotes}
           active={tab === "notes"}
           strategyId={draft.strategyId}
+          system={draft.system}
+          onSystem={updateSystem}
+          rr={plannedRR(draft.manual?.direction ?? props.data.trade.direction, entry, draft.stopLoss, draft.takeProfit)}
+          hasStop={draft.stopLoss !== null}
         />
       </TabsContent>
     </Tabs>

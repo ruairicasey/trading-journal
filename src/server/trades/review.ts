@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
 import { RulesCheckSchema } from "../../lib/rules-check";
+import { SystemFieldsSchema, systemChanges, systemFieldsOf } from "./journal";
 
 const id = z.string().min(1).max(64);
 export const ReviewFieldsSchema = z.object({
@@ -21,6 +22,8 @@ export const ReviewFieldsSchema = z.object({
   rulesFollowed: z.enum(s.RULES_FOLLOWED).nullable(),
   /** which playbook rules you kept; only stored for the trade's strategy */
   rulesCheck: RulesCheckSchema.nullable(),
+  /** your system's criteria and rules (src/lib/criteria.ts); absent from an older page: left as stored */
+  system: SystemFieldsSchema.optional(),
 });
 export type ReviewFields = z.infer<typeof ReviewFieldsSchema>;
 export type ReviewSaveResult = { ok: true; reviewedAt: number } | { ok: false; error: string };
@@ -101,6 +104,8 @@ export async function saveTradeReview(
   ] as const) {
     if (!same(n[k], b[k])) (set as Record<string, unknown>)[k] = n[k];
   }
+  // system fields: each one you changed in the flow (a missing base means an older page: change nothing)
+  if (n.system && b.system) Object.assign(set, systemChanges(n.system, b.system, systemFieldsOf(existing)));
   const mistakesChanged = !same(mistakes, sortedSet(b.mistakes));
 
   const reviewedAt = existing?.reviewedAt ?? now;
