@@ -34,22 +34,18 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
     await expect(page.getByText(/Risk \$/)).toBeVisible();
     await saved(page);
 
-    const more = page.getByRole("button", { name: /More details/ });
-    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click(); // opens by default when it has content
-    const box = page.getByRole("checkbox", { name: "Risk calculated" });
-    const wasChecked = await box.isChecked();
-    await box.click();
+    // a setup field persists too (the A Tier Criteria replaced the old pre-trade checklist)
+    const chip = page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "HVBs" });
+    const wasOn = (await chip.getAttribute("aria-pressed")) === "true";
+    await chip.click();
     await saved(page);
 
     await page.reload();
     await page.waitForLoadState("networkidle");
     await expect(page.getByLabel("Stop loss", { exact: true })).toHaveValue(String(Number(stop.toFixed(2))));
-    if (!(await page.getByRole("checkbox", { name: "Risk calculated" }).isVisible())) {
-      await page.getByRole("button", { name: /More details/ }).click();
-    }
-    await expect(page.getByRole("checkbox", { name: "Risk calculated" })).toBeChecked({
-      checked: !wasChecked,
-    });
+    await expect(
+      page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "HVBs" }),
+    ).toHaveAttribute("aria-pressed", String(!wasOn));
   });
 
   test("take-profit split must total 100%; ⌘S saves immediately", async ({ page }) => {
