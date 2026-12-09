@@ -122,6 +122,16 @@ async function main() {
       `  orders: ${orders.length} (${orders.filter((o) => o.closing).length} closing, ${orders.filter((o) => o.orderType === 4).length} stop/target, ${orders.filter((o) => o.orderType === 4 && o.orderStatus === 2).length} of them filled) · positions with orders read: ${new Set(orders.map((o) => o.positionId)).size} of ${positions.size}`,
     );
     console.log(`  raw order fields: ${[...okeys].sort().join(", ") || "—"}`);
+    // per trade: date, side, whether a stop/target is set and how it closed (no prices)
+    for (const t of [...trades].sort((x, y) => (x.entryTime ?? 0) - (y.entryTime ?? 0))) {
+      const j = (await db.select().from(s.tradeJournal).where(eq(s.tradeJournal.tradeId, t.id)))[0];
+      const pos = Number(t.externalKey!.split(":").pop());
+      const filled = orders.filter((o) => o.positionId === pos && o.orderType === 4 && o.orderStatus === 2);
+      const by = filled.length ? (filled.some((o) => o.stopPrice != null) ? "a stop order" : "a take-profit order") : "hand or market";
+      console.log(
+        `    ${t.entryTime ? new Date(t.entryTime).toISOString().slice(0, 10) : "—"} ${t.direction.padEnd(5)} stop ${j?.stopLoss != null ? `yes (${j.stopLossSource})` : "no"} · target ${j?.takeProfit != null ? `yes (${j.takeProfitSource})` : "no"} · closed by ${by}`,
+      );
+    }
     const perPos = new Map<number, number>();
     for (const d of ex.filter((x) => !x.close)) perPos.set(d.positionId, (perPos.get(d.positionId) ?? 0) + 1);
     console.log(
