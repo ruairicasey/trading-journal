@@ -1,15 +1,6 @@
-import { createClient, type InValue } from "@libsql/client";
 import { expect, test } from "@playwright/test";
-import { DEMO_DB_FILE } from "../../scripts/demo-env";
+import { sql } from "./helpers/demo-db";
 
-async function sql(q: string, args: InValue[] = []) {
-  const db = createClient({ url: `file:${DEMO_DB_FILE}` });
-  try {
-    return (await db.execute({ sql: q, args })).rows;
-  } finally {
-    db.close();
-  }
-}
 
 test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter, search and Analytics", async ({
   page,

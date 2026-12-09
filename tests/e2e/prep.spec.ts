@@ -1,15 +1,6 @@
-import { createClient } from "@libsql/client";
 import { devices, expect, test } from "@playwright/test";
-import { DEMO_DB_FILE } from "../../scripts/demo-env";
+import { sql } from "./helpers/demo-db";
 
-async function sql(q: string) {
-  const db = createClient({ url: `file:${DEMO_DB_FILE}` });
-  try {
-    return (await db.execute(q)).rows;
-  } finally {
-    db.close();
-  }
-}
 
 // a phone: the page must work at this width without sideways scrolling
 test.use({ viewport: devices["iPhone 13"].viewport, hasTouch: true, isMobile: true });
