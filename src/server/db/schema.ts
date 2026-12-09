@@ -735,3 +735,60 @@ export const authAttempts = sqliteTable("auth_attempts", {
   lockedUntil: integer("locked_until"),
 });
 
+
+// ─── [X] Claude connector (remote MCP, src/server/mcp): OAuth clients, codes, tokens and the write log ──────────
+/** Registered OAuth clients (dynamic client registration; redirect URIs limited to Claude's). Public: no secret. */
+export const oauthClients = sqliteTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: text("redirect_uris", { mode: "json" }).$type<string[]>().notNull(),
+  createdAt: createdAt(),
+  /** when you approved it on the consent screen (null = registered, never approved) */
+  approvedAt: integer("approved_at"),
+  lastUsedAt: integer("last_used_at"),
+  revokedAt: integer("revoked_at"),
+});
+
+/** Authorization codes: SHA-256 of the code, single use, short-lived, bound to client, redirect URI and PKCE. */
+export const oauthCodes = sqliteTable("oauth_codes", {
+  hash: text("hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  usedAt: integer("used_at"),
+});
+
+/** Access and refresh tokens: only their SHA-256 is stored. A refresh token is replaced each time it's used. */
+export const oauthTokens = sqliteTable(
+  "oauth_tokens",
+  {
+    hash: text("hash").primaryKey(),
+    kind: text("kind", { enum: ["access", "refresh"] }).notNull(),
+    clientId: text("client_id").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    revokedAt: integer("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("oauth_tokens_client_idx").on(t.clientId)],
+);
+
+/** [U] Every write the connector makes, with each field's value before and after (for undo); kept 90 days. */
+export const mcpWrites = sqliteTable(
+  "mcp_writes",
+  {
+    id: id(),
+    at: integer("at").notNull(),
+    clientId: text("client_id"),
+    tool: text("tool").notNull(),
+    /** "trade" (target = trade id) or "prep" (target = date) */
+    kind: text("kind", { enum: ["trade", "prep"] }).notNull(),
+    target: text("target").notNull(),
+    before: text("before", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    after: text("after", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    /** "row": the write created the journal row / prep entry (undo then restores the empty values) */
+    created: integer("created", { mode: "boolean" }).notNull().default(false),
+    undoneAt: integer("undone_at"),
+  },
+  (t) => [index("mcp_writes_at_idx").on(t.at)],
+);

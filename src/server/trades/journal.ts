@@ -165,10 +165,37 @@ export const ProtectionBaseSchema = z.object({
   tpPartials: z.array(z.object({ price: num, pct: num })).max(20),
   /** the system fields as the page loaded them: only the ones you changed are written */
   system: SystemFieldsSchema.optional(),
+  /** the Analysis and Notes tabs as the page loaded them: likewise, so an answer saved elsewhere (the review flow, the
+   *  Claude connector) isn't put back by a page left open */
+  analysis: BasicInputSchema.shape.analysis,
+  notes: BasicInputSchema.shape.notes,
 });
 export type ProtectionBase = z.infer<typeof ProtectionBaseSchema>;
 export const TradeInputSchema = BasicInputSchema;
 export type TradeInput = BasicInput;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const sameSet = (a: string[], b: string[]) => same([...new Set(a)].sort(), [...new Set(b)].sort());
+/** journal columns the Analysis / Notes tabs write, named as in the payload */
+const ANALYSIS_COLS = [
+  "entryTimeframe",
+  "timeframeClass",
+  "marketCondition",
+  "htfTimeframes",
+  "emotionBeforeId",
+  "grade",
+  "entryRetests",
+  "maxRReached",
+  "riskMultiplier",
+] as const;
+const NOTES_COLS = ["rationale", "postNotes", "reflection", "exitReasonId", "emotionAfterId", "processCompliant"] as const;
+/** the base's ids for a linked vocab kind, or null without that tab's base */
+function baseLinks(base: ProtectionBase, kind: s.VocabKind): string[] | null {
+  if (kind === "mistake") return base.notes?.mistakes ?? null;
+  const a = base.analysis;
+  if (!a) return null;
+  return kind === "confluence" ? a.confluences : kind === "sl_reason" ? a.slReasons : kind === "tp_reason" ? a.tpReasons : null;
+}
 
 /** Vocab kinds the Analysis/Notes tabs manage, mapped from payload keys. */
 const LINKED_KINDS = { confluences: "confluence", slReasons: "sl_reason", tpReasons: "tp_reason", mistakes: "mistake" } as const;
@@ -513,6 +540,19 @@ export async function saveTradeBasic(
         : {}),
       updatedAt: now,
     };
+    // with a base, only what you changed on the page is written (a field equal to what the page loaded is left as stored)
+    const js = journalSet as Record<string, unknown>;
+    if (input.analysis && base.analysis) {
+      for (const k of ANALYSIS_COLS) if (same(input.analysis[k], base.analysis[k])) delete js[k];
+    }
+    if (n && base.notes) {
+      for (const k of NOTES_COLS) if (same(n[k], base.notes[k])) delete js[k];
+      // the rules answer and its check go together, unless a strategy change cleared both
+      if (!strategyChanging && same(n.rulesFollowed, base.notes.rulesFollowed) && same(n.rulesCheck ?? null, base.notes.rulesCheck ?? null)) {
+        delete js.rulesFollowed;
+        delete js.rulesCheck;
+      }
+    }
     await tx
       .insert(s.tradeJournal)
       .values({ tradeId, stopLoss: input.stopLoss, takeProfit: input.takeProfit, ...journalSet })
@@ -525,11 +565,25 @@ export async function saveTradeBasic(
     }
 
     for (const l of links) {
+      // with a base: unchanged on the page → left alone; changed → your additions and removals on what's stored now
+      const baseIds = baseLinks(base, l.kind);
+      let ids = l.ids;
+      if (baseIds) {
+        if (sameSet(baseIds, l.ids)) continue;
+        const stored = (
+          await tx
+            .select({ id: s.tradeVocab.itemId })
+            .from(s.tradeVocab)
+            .where(and(eq(s.tradeVocab.tradeId, tradeId), eq(s.tradeVocab.kind, l.kind)))
+        ).map((r) => r.id);
+        const removed = new Set(baseIds.filter((x) => !l.ids.includes(x)));
+        ids = [...new Set([...stored.filter((x) => !removed.has(x)), ...l.ids.filter((x) => !baseIds.includes(x))])];
+      }
       await tx.delete(s.tradeVocab).where(and(eq(s.tradeVocab.tradeId, tradeId), eq(s.tradeVocab.kind, l.kind)));
-      if (l.ids.length) await tx.insert(s.tradeVocab).values(l.ids.map((itemId) => ({ tradeId, itemId, kind: l.kind })));
+      if (ids.length) await tx.insert(s.tradeVocab).values(ids.map((itemId) => ({ tradeId, itemId, kind: l.kind })));
     }
 
-    if (n) {
+    if (n && !(base.notes && sameSet(base.notes.tags.map((x) => x.toLowerCase()), n.tags.map((x) => x.toLowerCase())))) {
       // tags: trimmed, de-duplicated case-insensitively, existing tags reused
       const names: string[] = [];
       for (const t of n.tags.map((x) => x.trim()).filter(Boolean)) {

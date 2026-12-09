@@ -4,8 +4,22 @@
  */
 import type { AuthEnv } from "./env";
 
-/** Paths reachable without a session. The cron route enforces its own bearer token. */
-export const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/sync/cron", "/robots.txt", "/favicon.ico"];
+/** Paths reachable without a session. The cron route enforces its own bearer token; the Claude connector's MCP endpoint
+ *  its OAuth access token (src/server/mcp). The OAuth consent page (/oauth/authorize) and approve route need a session. */
+export const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth/login",
+  "/api/sync/cron",
+  "/robots.txt",
+  "/favicon.ico",
+  "/api/mcp",
+  "/api/oauth/metadata",
+  "/api/oauth/resource",
+  "/api/oauth/register",
+  "/api/oauth/token",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+];
 
 export type AccessDecision =
   | { action: "allow" }

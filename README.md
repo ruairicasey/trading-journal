@@ -64,6 +64,11 @@ the previous day's entry as a starting point, lists past entries, and the dashbo
 Each trade links to its day's prep: mark which A Tier Setup it was, or "Not in prep", and see in-prep vs unplanned
 results in Analytics.
 
+**Claude connector**: journal by chat or voice in the Claude app ("journal my trades"). Claude lists the trades that
+still need journaling, asks you about each and saves your answers; it can dictate your prep too. Owner-only OAuth,
+writes only journal fields, every write logged and undoable. Off until you turn it on: see
+[docs/claude-connector.md](docs/claude-connector.md).
+
 **Analytics** (`/analytics`, same period and $ / R controls as the dashboard)
 - **Setup:** by pair, long vs short, planned vs reactive, grade, strategy, number of confluences, each confluence, number of
   HTF confluences, each HTF, and HTF combinations. Every bucket shows its sample size and win rate; buckets under 5 trades are

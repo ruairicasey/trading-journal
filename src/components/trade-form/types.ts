@@ -107,8 +107,17 @@ export type ProtectionState = TradeEditData["protection"];
 export type ProtectionField = "stopLoss" | "takeProfit" | "tpPartials";
 
 /** Baseline of the auto-detectable fields as last loaded/saved (see ProtectionBaseSchema). */
-export function protectionBase(d: Pick<Draft, "stopLoss" | "takeProfit" | "tpPartials"> & { system?: Draft["system"] }) {
+export function protectionBase(
+  d: Pick<Draft, "stopLoss" | "takeProfit" | "tpPartials"> & {
+    system?: Draft["system"];
+    analysis?: Draft["analysis"];
+    notes?: Draft["notes"];
+  },
+) {
   return {
+    // the Analysis and Notes tabs too: the server writes only the fields changed since the page loaded
+    analysis: d.analysis,
+    notes: d.notes,
     // the system fields too: the server writes only the ones changed since (src/server/trades/journal.ts)
     system: d.system,
     stopLoss: d.stopLoss,

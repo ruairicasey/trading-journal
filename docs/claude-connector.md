@@ -1,0 +1,38 @@
+# Claude connector (journal by chat or voice)
+
+A remote MCP server on the journal. In the Claude app, say "journal my trades": Claude lists the closed trades that
+still need journaling, describes each one, asks you about it and saves your answers. It can also read and write the
+daily prep, so you can dictate it.
+
+## Turning it on
+
+1. In your host's environment (Vercel → Settings → Environment Variables, Production), add `MCP_ENABLED` = `true`
+   and redeploy. It isn't a secret. While it's unset, every connector route answers 404.
+2. In Claude (claude.ai → Settings → Connectors → Add custom connector), paste `https://<your journal>/api/mcp`.
+   Custom connectors need a paid Claude plan.
+3. Press Connect. Your browser opens the journal: log in with your journal password, then press Allow.
+4. The connector then works in the Claude apps on your phone too.
+
+Settings → Claude in the journal shows the connector's address, what's connected (with Disconnect) and every write it
+made (with Undo).
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_trades_to_journal` | Closed trades not reviewed, or missing A Tier Criteria, trade type, reacting/predicting or the prep answer; oldest first. No $ amounts unless asked. |
+| `get_trade` | One trade: figures, journal fields as labels, auto values, the prep for its day with the A Tier Setups, and the options. |
+| `update_trade_journal` | Writes journal answers: A Tier Criteria, trade type, reacting or predicting, in the prep (and which setup), rules broken, sizing, max R reached, grade, emotions, exit reason, mistakes, rationale, notes; marks reviewed. |
+| `get_prep` / `update_prep` | Reads or writes a day's prep (append by default, or replace a section; status; alerts tick; copy the previous day). |
+| `undo_last_write` | Undoes the latest write (or a given one). Fields changed again since are left alone. |
+
+## Safety
+
+- **Owner only.** OAuth 2.1 with PKCE. The consent screen sits behind the journal login, so only someone with the
+  journal password can connect a client. Codes and redirects only go to Claude's callback addresses.
+- **Tokens.** Access tokens last an hour and refresh tokens 30 days, replaced on each use. A reused refresh token or
+  code disconnects that client. Only a SHA-256 of each token is stored.
+- **What it can write.** Only the journal fields above, and only the ones in the request, when they change. Prices,
+  sizes, times and P&L aren't writable at all.
+- **Logged and undoable.** Each write is kept with every changed field's old and new value for 90 days.
+- **Nothing sensitive in logs.** Server logs record only a tool's name and whether it worked. Errors are generic.

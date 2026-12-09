@@ -169,4 +169,6 @@ stop distance checks, anything for on-chain trades.
    reacting or predicting, in the prep, which rule broke, sizing, max R reached, grade, emotions, exit reason, mistakes,
    rationale, notes) and mark it reviewed; (d) read and write the daily prep. Never writes exchange-owned fields; writes
    only the fields answered, with the forms' diff-only saving; every write logged and undoable. Owner-only
-   authentication; nothing sensitive in the repo, logs or error messages. **Plan awaiting approval.**
+   authentication; nothing sensitive in the repo, logs or error messages. **Built** (docs/claude-connector.md):
+   `/api/mcp`, OAuth 2.1 with PKCE behind the journal login, six tools, a write log with undo, Settings → Claude.
+   Off until MCP_ENABLED=true. A nudge when a newly closed trade needs journaling is next (needs the owner's choice).
