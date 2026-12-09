@@ -18,11 +18,13 @@ import * as s from "../db/schema";
 import { decryptToken, encryptToken } from "./crypto";
 import { CtraderAuthError, refreshTokens, type Tokens } from "./oauth";
 import { positionTrade, toStoredDeal, type PositionTrade, type StoredDeal } from "./positions";
+import { applyCtraderProtection, saveOrders, toStoredOrder } from "./protection";
 import {
   AccountsByTokenRes,
   AssetListRes,
   DealListRes,
   HOSTS,
+  OrderListRes,
   PT,
   SCOPE,
   SymbolsListRes,
@@ -33,6 +35,8 @@ import { CtraderError, openSession, type CtraderSession, type TransportFactory }
 
 const DAY = 86_400_000;
 export const WINDOW_MS = 7 * DAY;
+/** positions whose orders are read per run (closes since their last read, oldest first) */
+export const ORDER_POSITIONS_PER_RUN = 25;
 /** each run re-reads the last hour, so a deal stamped just before the previous cursor isn't missed */
 export const OVERLAP_MS = 3_600_000;
 /** refresh the access token (≈30-day life) once it has less than this left */
@@ -559,6 +563,7 @@ async function syncAccount(
   let touched = 0;
   let from = start;
   let done = true;
+  let ordersError: string | null = null;
 
   /**
    * All deals in [lo, hi). The API caps a reply at maxRows and only says hasMore (not which end it kept), so a
@@ -594,15 +599,19 @@ async function syncAccount(
     return (await readRange(lo, mid, positions, false)) && (await readRange(mid, hi, positions, false));
   };
 
-  for (let w = 0; from < o.now(); w++) {
+  // read up to the moment this run started: a moving "now" would leave a sliver to read on every pass, so the loop
+  // never finished before the time budget ran out ("more to fetch" on every run)
+  const until = o.now();
+  for (let w = 0; from < until; w++) {
     if (w > 0 && o.overBudget()) {
       done = false;
       break;
     }
-    const end = Math.min(from + WINDOW_MS, o.now());
+    const end = Math.min(from + WINDOW_MS, until);
     const positions = new Set<number>();
     const complete = await readRange(from, end, positions, w === 0);
     touched += await rebuildPositions(db, a, [...positions]);
+    await applyCtraderProtection(db, a, [...positions]);
     // the cursor only moves past a window that was read completely
     if (!complete) {
       done = false;
@@ -614,11 +623,91 @@ async function syncAccount(
       .where(eq(s.ctraderAccounts.ctid, ctid));
     from = end;
   }
+  // stops and targets: each position's orders, read after it closes (a stop set at entry stays pending until it fills,
+  // so a time-window read could pass it by). A position is due when it has a close newer than the one its last read
+  // covered: closes from this run, and history synced before orders were read. Oldest first, never-failed first, a few
+  // per run; a failure is recorded on that position and the pass moves on.
+  if (done) {
+    const due = await db
+      .select({
+        positionId: s.ctraderDeals.positionId,
+        first: sql<number>`min(${s.ctraderDeals.time})`,
+        last: sql<number>`max(${s.ctraderDeals.time})`,
+        lastClose: sql<number>`max(case when ${s.ctraderDeals.close} is not null then ${s.ctraderDeals.time} end)`,
+      })
+      .from(s.ctraderDeals)
+      .leftJoin(
+        s.ctraderPositionsRead,
+        and(
+          eq(s.ctraderPositionsRead.ctid, s.ctraderDeals.ctid),
+          eq(s.ctraderPositionsRead.positionId, s.ctraderDeals.positionId),
+        ),
+      )
+      .where(eq(s.ctraderDeals.ctid, ctid))
+      .groupBy(s.ctraderDeals.positionId)
+      .having(
+        sql`max(case when ${s.ctraderDeals.close} is not null then ${s.ctraderDeals.time} end) >
+          coalesce(max(${s.ctraderPositionsRead.readThrough}), -1)`,
+      )
+      // never-failed first; among failed ones, the least recently tried; then the oldest close
+      .orderBy(
+        sql`max(case when ${s.ctraderPositionsRead.error} is not null then 1 else 0 end)`,
+        sql`coalesce(max(${s.ctraderPositionsRead.triedAt}), 0)`,
+        sql`max(case when ${s.ctraderDeals.close} is not null then ${s.ctraderDeals.time} end)`,
+        s.ctraderDeals.positionId,
+      )
+      .limit(ORDER_POSITIONS_PER_RUN);
+    for (const p of due) {
+      if (o.overBudget()) {
+        done = false;
+        break;
+      }
+      const lo = Math.max(0, p.first - DAY);
+      const hi = Math.min(until, p.last + DAY);
+      const rows: (ReturnType<typeof toStoredOrder> & { raw: unknown })[] = [];
+      const readOrders = async (from: number, to: number): Promise<void> => {
+        const res = await sess.request(
+          PT.ORDER_LIST_BY_POSITION_ID_REQ,
+          { ctidTraderAccountId: ctid, positionId: p.positionId, fromTimestamp: from, toTimestamp: to },
+          PT.ORDER_LIST_BY_POSITION_ID_RES,
+          OrderListRes,
+          { historical: true },
+        );
+        rows.push(...res.order.map((x) => ({ ...toStoredOrder(ctid, x), positionId: x.positionId ?? p.positionId, raw: x })));
+        if (res.hasMore && to - from > 1) {
+          const mid = from + Math.floor((to - from) / 2);
+          await readOrders(from, mid);
+          await readOrders(mid, to);
+        }
+      };
+      const mark = (set: { readThrough?: number | null; error: string | null }) =>
+        db
+          .insert(s.ctraderPositionsRead)
+          .values({ ctid, positionId: p.positionId, triedAt: o.now(), readThrough: set.readThrough ?? null, error: set.error })
+          .onConflictDoUpdate({
+            target: [s.ctraderPositionsRead.ctid, s.ctraderPositionsRead.positionId],
+            set: { triedAt: o.now(), error: set.error, ...(set.readThrough !== undefined ? { readThrough: set.readThrough } : {}) },
+          });
+      try {
+        // weekly windows, like deals (the API may cap a request's range at a week)
+        for (let w = lo; w < hi; w += WINDOW_MS) await readOrders(w, Math.min(w + WINDOW_MS, hi));
+        await saveOrders(db, [...new Map(rows.map((r) => [r.orderId, r])).values()]);
+        await applyCtraderProtection(db, a, [p.positionId]);
+        await mark({ readThrough: p.lastClose, error: null });
+      } catch (e) {
+        // token and connection errors are the deal pass's to handle; anything else only costs this position's stops
+        if (e instanceof CtraderError && (e.code === "DISCONNECTED" || TOKEN_ERRORS.has(e.code))) throw e;
+        const code = e instanceof CtraderError ? e.code : "order history unavailable";
+        await mark({ error: code });
+        ordersError = `Stops not read for some trades: ${code}`;
+      }
+    }
+  }
   if (done && a.startingBalancePending) await setStartingBalance(db, a);
   const t = o.now();
   await db
     .update(s.ctraderAccounts)
-    .set({ lastSyncedAt: t, ...(done ? { lastSuccessAt: t, lastError: null } : {}) })
+    .set({ lastSyncedAt: t, ...(done ? { lastSuccessAt: t, lastError: ordersError } : {}) })
     .where(eq(s.ctraderAccounts.ctid, ctid));
   return {
     account,

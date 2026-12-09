@@ -24,7 +24,11 @@ Cloudflare Worker cron trigger as the primary sync scheduler (moved up from Phas
   existing cron in short WebSocket sessions (one trade per cTrader position); imports cTrader's history CSV as a backup,
   with a preview. Built against the documented messages with synthetic fixtures; verify with `npm run debug:ctrader`
   once the first real trade closes (commission semantics, JSON encoding, the CSV's exact headers). Non-USD accounts
-  aren't converted to USD yet.
+  aren't converted to USD yet. **Verified on real data (9 Dec)**: 5 FTMO trades, net and balance chain 100%. Stops and
+  targets now come from each closed position's order history (deals carry none): the opening order's stop or target,
+  else a filled stop/target order (a stop only counts as the initial one when it's a real risk stop); a different stop
+  that filled is one auto stop move. Never replaces a value you typed or cleared. "Sync now" no longer reports "more to
+  fetch" on every run (the window loop chased a moving clock).
 - ~~Lighter~~ **built, awaiting real data**: Settings → Wallets → Add wallet → Lighter takes a read-only token (encrypted at
   rest) and syncs that account's perp fills, stop and take-profit orders, funding, deposits, withdrawals and transfers on
   the existing cron, as another wallet of the account (migration 0016). Built from the published schemas with synthetic

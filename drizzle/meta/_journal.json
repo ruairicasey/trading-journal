@@ -141,6 +141,13 @@
       "when": 1796718640055,
       "tag": "0019_in_prep",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796788291899,
+      "tag": "0020_ctrader_orders",
+      "breakpoints": true
     }
   ]
 }

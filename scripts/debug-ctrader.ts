@@ -24,7 +24,7 @@ async function main() {
   }
   const { getDb } = await import("../src/server/db/client");
   const s = await import("../src/server/db/schema");
-  const { and, eq, isNull } = await import("drizzle-orm");
+  const { and, eq, inArray, isNotNull, isNull } = await import("drizzle-orm");
   const { isExecuted } = await import("../src/server/ctrader/positions");
   const db = getDb();
   const now = Date.now();
@@ -101,6 +101,31 @@ async function main() {
     );
     console.log(
       `  opening deals that carry a commission: ${openDealCommission} of ${ex.length - closes.length}`,
+    );
+    // field names the API actually sent (names only, never values), to check the documented encoding
+    const keys = new Set<string>();
+    for (const d of deals) for (const k of Object.keys((d.raw ?? {}) as object)) keys.add(k);
+    console.log(`  raw deal fields: ${[...keys].sort().join(", ") || "—"}`);
+    const ids = trades.map((t) => t.id);
+    const withStop = ids.length
+      ? (
+          await db
+            .select({ id: s.tradeJournal.tradeId })
+            .from(s.tradeJournal)
+            .where(and(inArray(s.tradeJournal.tradeId, ids), isNotNull(s.tradeJournal.stopLoss)))
+        ).length
+      : 0;
+    const orders = await db.select().from(s.ctraderOrders).where(eq(s.ctraderOrders.ctid, a.ctid));
+    const okeys = new Set<string>();
+    for (const o of orders) for (const k of Object.keys((o.raw ?? {}) as object)) okeys.add(k);
+    console.log(
+      `  orders: ${orders.length} (${orders.filter((o) => o.closing).length} closing, ${orders.filter((o) => o.orderType === 4).length} stop/target, ${orders.filter((o) => o.orderType === 4 && o.orderStatus === 2).length} of them filled) · positions with orders read: ${new Set(orders.map((o) => o.positionId)).size} of ${positions.size}`,
+    );
+    console.log(`  raw order fields: ${[...okeys].sort().join(", ") || "—"}`);
+    const perPos = new Map<number, number>();
+    for (const d of ex.filter((x) => !x.close)) perPos.set(d.positionId, (perPos.get(d.positionId) ?? 0) + 1);
+    console.log(
+      `  opening deals per position: ${[...perPos.values()].sort().join(", ") || "—"} · trades with a stop: ${withStop} of ${trades.length}`,
     );
   }
 }

@@ -382,6 +382,45 @@ export const ctraderDeals = sqliteTable(
   (t) => [primaryKey({ columns: [t.ctid, t.dealId] }), index("ctrader_deals_position_idx").on(t.ctid, t.positionId)],
 );
 
+/** Raw cTrader orders (stop loss / take profit detection, src/server/ctrader/protection.ts); never deleted. */
+export const ctraderOrders = sqliteTable(
+  "ctrader_orders",
+  {
+    ctid: integer("ctid").notNull(),
+    orderId: integer("order_id").notNull(),
+    positionId: integer("position_id"),
+    orderType: integer("order_type"),
+    /** ProtoOAOrderStatus: 2 = filled, 5 = cancelled, … */
+    orderStatus: integer("order_status"),
+    closing: integer("closing", { mode: "boolean" }).notNull().default(false),
+    time: integer("time").notNull(),
+    executionPrice: real("execution_price"),
+    stopPrice: real("stop_price"),
+    limitPrice: real("limit_price"),
+    stopLoss: real("stop_loss"),
+    takeProfit: real("take_profit"),
+    relativeStopLoss: integer("relative_stop_loss"),
+    relativeTakeProfit: integer("relative_take_profit"),
+    raw: text("raw", { mode: "json" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.ctid, t.orderId] }), index("ctrader_orders_position_idx").on(t.ctid, t.positionId)],
+);
+
+/** Which closed positions' orders have been read, up to which close (a newer close makes it unread again). */
+export const ctraderPositionsRead = sqliteTable(
+  "ctrader_positions_read",
+  {
+    ctid: integer("ctid").notNull(),
+    positionId: integer("position_id").notNull(),
+    /** time of the latest close deal the read covered (null = only tried, it failed) */
+    readThrough: integer("read_through"),
+    triedAt: integer("tried_at").notNull(),
+    /** error code of the last failed try, else null */
+    error: text("error"),
+  },
+  (t) => [primaryKey({ columns: [t.ctid, t.positionId] })],
+);
+
 // ─── trades ([X] for source=hyperliquid|lighter|ctrader; [U] for source=manual) ──────────────
 export type TradeFlags = {
   partialHistory?: boolean;
@@ -695,3 +734,4 @@ export const authAttempts = sqliteTable("auth_attempts", {
   windowStart: integer("window_start").notNull(),
   lockedUntil: integer("locked_until"),
 });
+

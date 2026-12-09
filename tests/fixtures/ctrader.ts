@@ -74,6 +74,12 @@ export type ServerState = {
     lastClosingDealTimestamp?: number;
   }[];
   deals: ReturnType<typeof deal>[];
+  /** raw ProtoOAOrder objects the order list by position serves */
+  orders: Record<string, unknown>[];
+  /** error code to answer the order list with (tests that a failure doesn't break deal sync) */
+  orderListError?: string;
+  /** positions whose order list fails (the others answer) */
+  orderErrorPositions?: string[];
   balance: number;
   registeredAt: number;
   /** deal list page size the fake server uses (tests hasMore paging) */
@@ -88,6 +94,7 @@ export function serverState(over: Partial<ServerState> = {}): ServerState {
     scope: "SCOPE_VIEW",
     accounts: [{ ctidTraderAccountId: CTID, isLive: false, traderLogin: LOGIN, brokerTitleShort: "PropCo" }],
     deals: [],
+    orders: [],
     balance: 100_000,
     registeredAt: Date.UTC(2026, 9, 1),
     pageSize: 1000,
@@ -173,6 +180,17 @@ export function fakeTransport(st: ServerState): TransportFactory {
               ctidTraderAccountId: m.payload.ctidTraderAccountId,
               deal: hits.slice(0, st.pageSize),
               hasMore: hits.length > st.pageSize,
+            });
+          }
+          case PT.ORDER_LIST_BY_POSITION_ID_REQ: {
+            if (st.orderListError) return reply(id, PT.OA_ERROR_RES, { errorCode: st.orderListError });
+            const pos = String(m.payload.positionId);
+            if (st.orderErrorPositions?.includes(pos)) return reply(id, PT.OA_ERROR_RES, { errorCode: "POSITION_ERROR" });
+            return reply(id, PT.ORDER_LIST_BY_POSITION_ID_RES, {
+              ctidTraderAccountId: m.payload.ctidTraderAccountId,
+              // the position's orders as they stand now (a pending stop shows until it fills)
+              order: st.orders.filter((o) => String(o.positionId) === pos),
+              hasMore: false,
             });
           }
           default:

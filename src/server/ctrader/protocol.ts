@@ -28,6 +28,8 @@ export const PT = {
   TRADER_RES: 2122,
   DEAL_LIST_REQ: 2133,
   DEAL_LIST_RES: 2134,
+  ORDER_LIST_BY_POSITION_ID_REQ: 2183,
+  ORDER_LIST_BY_POSITION_ID_RES: 2184,
   OA_ERROR_RES: 2142,
   ACCOUNTS_TOKEN_INVALIDATED_EVENT: 2147,
   CLIENT_DISCONNECT_EVENT: 2148,
@@ -39,6 +41,9 @@ export const PT = {
 const int = z.union([z.number(), z.string().regex(/^-?\d+$/)]).transform((v) => Number(v));
 const enumOf = <T extends Record<string, number>>(names: T) =>
   z.union([z.number(), z.string()]).transform((v) => (typeof v === "number" ? v : (names[v] ?? Number(v))));
+/** like enumOf, but an unknown name reads as undefined instead of NaN (fields that are only informative) */
+const optEnum = <T extends Record<string, number>>(names: T) =>
+  enumOf(names).transform((v) => (Number.isFinite(v) ? v : undefined));
 
 export const TRADE_SIDE = { BUY: 1, SELL: 2 } as const;
 export const DEAL_STATUS = {
@@ -116,6 +121,51 @@ export const Deal = z.object({
 });
 export type RawDeal = z.infer<typeof Deal>;
 export const DealListRes = z.object({ deal: z.array(Deal).default([]), hasMore: z.boolean().optional() });
+
+export const ORDER_TYPE = {
+  MARKET: 1,
+  LIMIT: 2,
+  STOP: 3,
+  STOP_LOSS_TAKE_PROFIT: 4,
+  MARKET_RANGE: 5,
+  STOP_LIMIT: 6,
+} as const;
+
+export const ORDER_STATUS = { ACCEPTED: 1, FILLED: 2, REJECTED: 3, EXPIRED: 4, CANCELLED: 5 } as const;
+/** the proto's enum names carry a prefix (ORDER_STATUS_FILLED); JSON may send either */
+const ORDER_STATUS_NAMES = {
+  ...ORDER_STATUS,
+  ORDER_STATUS_ACCEPTED: 1,
+  ORDER_STATUS_FILLED: 2,
+  ORDER_STATUS_REJECTED: 3,
+  ORDER_STATUS_EXPIRED: 4,
+  ORDER_STATUS_CANCELLED: 5,
+} as const;
+
+/** ProtoOAOrder: the fields stop and take-profit detection reads. Prices are plain doubles; relative SL/TP are in
+ *  1/100000 of a price unit from the execution price. */
+export const Order = z.object({
+  orderId: int,
+  positionId: int.optional(),
+  orderType: optEnum(ORDER_TYPE).optional(),
+  orderStatus: optEnum(ORDER_STATUS_NAMES).optional(),
+  tradeData: z
+    .object({ tradeSide: optEnum(TRADE_SIDE).optional(), openTimestamp: int.optional() })
+    .partial()
+    .optional(),
+  executionPrice: z.number().optional(),
+  stopPrice: z.number().optional(),
+  limitPrice: z.number().optional(),
+  stopLoss: z.number().optional(),
+  takeProfit: z.number().optional(),
+  relativeStopLoss: int.optional(),
+  relativeTakeProfit: int.optional(),
+  closingOrder: z.boolean().optional(),
+  isStopOut: z.boolean().optional(),
+  utcLastUpdateTimestamp: int.optional(),
+});
+export type RawOrder = z.infer<typeof Order>;
+export const OrderListRes = z.object({ order: z.array(Order).default([]), hasMore: z.boolean().optional() });
 
 export const ErrorRes = z.object({
   errorCode: z.union([z.string(), z.number()]).transform(String),

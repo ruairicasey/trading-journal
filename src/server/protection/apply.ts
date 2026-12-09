@@ -11,6 +11,7 @@ import type { DB } from "../db/client";
 import { EXCHANGES, isExchangeSource } from "../../lib/enums";
 import * as s from "../db/schema";
 import { detectProtection, type DetectedProtection, type ProtectionOrder } from "./detect";
+import { detectCtraderProtection } from "../ctrader/protection";
 
 type Trade = typeof s.trades.$inferSelect;
 type Journal = typeof s.tradeJournal.$inferSelect;
@@ -32,8 +33,34 @@ async function loadOrders(db: DB, walletId: string, coins?: string[]): Promise<P
 
 /** Detection for one trade (used by the Edit page and "Revert to auto"). */
 export async function detectForTrade(db: DB, trade: Trade, now = Date.now()): Promise<DetectedProtection | null> {
+  if (trade.source === "ctrader") return detectForCtraderTrade(db, trade);
   if (!isExchangeSource(trade.source) || !trade.walletId) return null;
   return detectProtection(trade, await loadOrders(db, trade.walletId, [trade.coin]), now);
+}
+
+/** A cTrader trade's stop and target from its position's stored orders (src/server/ctrader/protection.ts). */
+async function detectForCtraderTrade(db: DB, trade: Trade): Promise<DetectedProtection | null> {
+  const [, login, pos] = (trade.externalKey ?? "").split(":");
+  if (!login || !pos) return null;
+  const [acct] = await db
+    .select({ ctid: s.ctraderAccounts.ctid })
+    .from(s.ctraderAccounts)
+    .where(sql`coalesce(${s.ctraderAccounts.traderLogin}, ${s.ctraderAccounts.ctid}) = ${Number(login)}`)
+    .limit(1);
+  if (!acct) return null;
+  const orders = await db
+    .select()
+    .from(s.ctraderOrders)
+    .where(and(eq(s.ctraderOrders.ctid, acct.ctid), eq(s.ctraderOrders.positionId, Number(pos))));
+  if (!orders.length) return null;
+  const d = detectCtraderProtection(trade.direction, trade.avgEntry, orders);
+  const level = (price: number | null) => (price === null ? null : { price, placedAt: trade.entryTime ?? 0, oid: 0 });
+  return {
+    stopLoss: level(d.stopLoss),
+    takeProfit: level(d.takeProfit),
+    tpPartials: [],
+    stopMoves: d.stopMove ? [{ ...d.stopMove, oid: 0 }] : [],
+  };
 }
 
 /** Detect and apply for every live synced trade of a wallet (in memory; writes only what changed). */
