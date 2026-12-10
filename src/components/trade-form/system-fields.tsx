@@ -20,6 +20,7 @@ import {
 } from "@/lib/criteria";
 import type { RulesVerdict } from "@/lib/rules-check";
 import { cn } from "@/lib/utils";
+import type { SetupOption } from "@/lib/prep";
 import type { SystemFields } from "@/server/trades/journal";
 import { Field, Segmented } from "./fields";
 import { TierBadge } from "@/components/trades/tier-badge";
@@ -341,7 +342,7 @@ export function RuleFields({
   );
 }
 
-type PrepInfo = { date: string; exists: boolean; status: string | null; setups: string[] } | null;
+type PrepInfo = { date: string; exists: boolean; status: string | null; setups: SetupOption[] } | null;
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -368,11 +369,16 @@ export function InPrepField({
         <p className="text-muted-foreground text-13">You changed the entry time: save and reload to link this trade to that day&apos;s prep.</p>
       </Field>
     );
+  // a row is matched by its id (rewording it keeps the pick), a line of the older text by its wording
+  const isPick = (o: SetupOption) =>
+    v.inPrep === true && (o.id ? v.prepSetupId === o.id : !v.prepSetupId && v.prepSetup === o.label);
   const lines = [...prep.setups];
-  if (v.inPrep && v.prepSetup && !lines.includes(v.prepSetup)) lines.push(v.prepSetup); // the prep changed since
-  const chip = (label: string, on: boolean, click: () => void, flag = false) => (
+  // picked earlier and no longer in that prep: still shown, as it was worded then
+  if (v.inPrep && v.prepSetup && !lines.some(isPick)) lines.push({ id: v.prepSetupId, label: v.prepSetup });
+  const none = { prepSetup: null, prepSetupId: null };
+  const chip = (label: string, on: boolean, click: () => void, flag = false, key = label) => (
     <button
-      key={label}
+      key={key}
       type="button"
       aria-pressed={on}
       onClick={click}
@@ -411,22 +417,22 @@ export function InPrepField({
       }
     >
       <div role="group" aria-label="In the prep" className="flex flex-wrap gap-1.5" data-testid="in-prep">
-        {lines.map((l) =>
-          chip(l, v.inPrep === true && v.prepSetup === l, () =>
-            onChange(v.inPrep && v.prepSetup === l ? { inPrep: null, prepSetup: null } : { inPrep: true, prepSetup: l }),
-          ),
-        )}
+        {lines.map((l, i) => {
+          const on = isPick(l);
+          return chip(
+            l.label,
+            on,
+            () => onChange(on ? { inPrep: null, ...none } : { inPrep: true, prepSetup: l.label, prepSetupId: l.id }),
+            false,
+            l.id ?? `${i}-${l.label}`,
+          );
+        })}
         {/* no lines to pick, or marked in the prep without one (e.g. before that day's prep listed setups) */}
         {(lines.length === 0 || (v.inPrep === true && !v.prepSetup)) &&
           chip("In the prep", v.inPrep === true && !v.prepSetup, () =>
-            onChange(v.inPrep === true && !v.prepSetup ? { inPrep: null, prepSetup: null } : { inPrep: true, prepSetup: null }),
+            onChange({ inPrep: v.inPrep === true && !v.prepSetup ? null : true, ...none }),
           )}
-        {chip(
-          "Not in prep",
-          v.inPrep === false,
-          () => onChange(v.inPrep === false ? { inPrep: null, prepSetup: null } : { inPrep: false, prepSetup: null }),
-          true,
-        )}
+        {chip("Not in prep", v.inPrep === false, () => onChange({ inPrep: v.inPrep === false ? null : false, ...none }), true)}
       </div>
     </Field>
   );

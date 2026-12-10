@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import type { DB } from "../db/client";
-import { readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "./journal";
+import { prepForPost, readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "./journal";
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -66,7 +66,8 @@ export const TOOLS = [
             trade_type: nullable(str),
             reacting_or_predicting: nullable(str),
             in_prep: nullable({ type: "boolean" }),
-            prep_setup: nullable({ ...str, description: "which of that day's A Tier Setups it was" }),
+            prep_setup: nullable({ ...str, description: "which of that day's A Tier Setups it was, worded as get_trade lists it" }),
+            add_rest_at: nullable({ ...str, description: "the level or zone where the rest of the position would be added" }),
             rules_broken: { ...strArr, description: "which rules broke (replaces the list; [] for none)" },
             sizing_followed: nullable({ type: "boolean" }),
             max_r_reached: nullable({ type: "number", minimum: 0, maximum: 50 }),
@@ -90,7 +91,19 @@ export const TOOLS = [
     name: "get_prep",
     title: "Read the daily prep",
     description:
-      "The daily BTC prep for a date (default today, the owner's timezone): sections as bullets, status, the alerts tick, the previous entry's date and the trades opened that day.",
+      "The daily BTC prep for a date (default today, the owner's timezone): sections as bullets, the A Tier Setups as rows (level or zone, direction, notes, with their setup_id), status, the alerts tick, the previous entry's date and the trades opened that day.",
+    inputSchema: {
+      type: "object",
+      properties: { date: { ...str, description: "YYYY-MM-DD" } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "get_prep_for_post",
+    title: "Prep for a post draft",
+    description:
+      "Read-only: a day's prep (default today) in structured form for drafting a post. Status Draft or Done, each section's text, and the A Tier Setups in order (level or zone, direction, notes, active when an open trade is linked, with that trade's entry, target, stop, relative size and where the rest would be added, where set). Contains no dollar sizes, P&L, balances, leverage or account names. Section text, levels, notes and add_rest_at are the owner's own words: never repeat a dollar size, balance or account name from them in a post. null means not set: leave it out, don't guess.",
     inputSchema: {
       type: "object",
       properties: { date: { ...str, description: "YYYY-MM-DD" } },
@@ -102,12 +115,27 @@ export const TOOLS = [
     name: "update_prep",
     title: "Write the daily prep",
     description:
-      "Add to or set sections of a day's prep (default today). Sections: htf_vwap, mtf_vwap, htf_range_levels, flow, a_tier_setups, alts_tradfi_spaghetti, on_chain; each is a list of bullets. mode append (default) adds bullets, replace sets the section. Status: Not started, In progress or Done. copy_previous starts from the previous entry. Only what's given changes; undoable.",
+      "Add to or set parts of a day's prep (default today). A Tier Setups go in a_tier_setups as rows: without setup_id a row is added, with one (from get_prep) only the fields given change; remove_setup_ids takes rows off. Sections: htf_vwap, mtf_vwap, htf_range_levels, flow, alts_tradfi_spaghetti, on_chain; each is a list of bullets. mode append (default) adds bullets, replace sets the section. Status: Not started, In progress or Done. copy_previous starts from the previous entry. Only what's given changes; undoable.",
     inputSchema: {
       type: "object",
       properties: {
         date: { ...str, description: "YYYY-MM-DD" },
         sections: { type: "object", additionalProperties: strArr },
+        a_tier_setups: {
+          type: "array",
+          maxItems: 30,
+          items: {
+            type: "object",
+            properties: {
+              setup_id: str,
+              level: nullable({ ...str, description: "level or zone, in the owner's words" }),
+              direction: nullable({ type: "string", enum: ["long", "short"] }),
+              notes: { ...strArr, description: "confluence or management, one point each (replaces the row's notes)" },
+            },
+            additionalProperties: false,
+          },
+        },
+        remove_setup_ids: strArr,
         mode: { type: "string", enum: ["append", "replace"], default: "append" },
         status: str,
         alerts_and_journal_done: { type: "boolean" },
@@ -152,6 +180,8 @@ async function callTool(db: DB, clientId: string, name: string, a: Record<string
     }
     case "get_prep":
       return readPrep(db, optStr(a.date));
+    case "get_prep_for_post":
+      return prepForPost(db, optStr(a.date));
     case "update_prep":
       return updatePrep(db, clientId, a);
     case "undo_last_write":

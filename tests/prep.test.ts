@@ -17,7 +17,7 @@ describe("prep helpers", () => {
     expect(bullets("- 98k reclaim\n\n• 101k short\n  * sweep lows  \n")).toEqual(["98k reclaim", "101k short", "sweep lows"]);
     expect(hasContent(emptyPrep())).toBe(false);
     expect(hasContent({ ...emptyPrep(), alertsDone: true })).toBe(true);
-    const copy = copyFrom({ ...emptyPrep(), flow: "spot bid", alertsDone: true });
+    const copy = copyFrom({ ...emptyPrep(), flow: "spot bid", alertsDone: true }, () => "x");
     expect(copy).toMatchObject({ flow: "spot bid", alertsDone: false, status: "in_progress" });
   });
 });

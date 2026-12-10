@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { AlertCircle, Check, Copy, Loader2 } from "lucide-react";
+import { nanoid } from "nanoid";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,14 +12,17 @@ import {
   copyFrom,
   MAX_SECTION_CHARS,
   hasContent,
+  isBlankSetup,
   PREP_SECTIONS,
   PREP_STATUS_LABEL,
   PREP_STATUSES,
   type PrepDraft,
   type PrepSectionKey,
+  type SetupRow,
 } from "@/lib/prep";
 import { cn } from "@/lib/utils";
 import { savePrepAction } from "@/app/(app)/prep/actions";
+import { SetupRows, type OpenTradeChip, type SetupLinks } from "./setup-rows";
 
 const AUTOSAVE_MS = 1200;
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: number } | { kind: "error"; message: string };
@@ -31,12 +35,18 @@ export function PrepEditor({
   date,
   initial,
   previous,
+  openTrades,
+  links,
 }: {
   date: string;
   initial: PrepDraft;
   previous: (PrepDraft & { date: string; label: string }) | null;
+  openTrades: OpenTradeChip[];
+  links: SetupLinks;
 }) {
   const [draft, setDraft] = useState<PrepDraft>(initial);
+  // the older free-text setups: shown on days that have some, and kept on screen while you edit them
+  const [showOldText, setShowOldText] = useState(initial.aTierSetups.trim() !== "");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   // what the server holds as far as this page knows: sent as the base, so only fields changed since are written
   const saved = useRef(JSON.stringify(initial));
@@ -45,7 +55,17 @@ export function PrepEditor({
   const latest = useRef(saved.current);
   const inFlight = useRef(false);
   const [, start] = useTransition();
-  const json = JSON.stringify(draft);
+  // setup rows sent at least once: the server may hold one even if its answer never came back, so taking it off the page
+  // afterwards is said explicitly (removedSetups)
+  const sent = useRef(new Set<string>());
+  const known = new Set((JSON.parse(saved.current) as PrepDraft).setups.map((r) => r.id));
+  const removedSetups = [...sent.current].filter((id) => !known.has(id) && !draft.setups.some((r) => r.id === id));
+  const json = JSON.stringify({
+    ...draft,
+    // a row just added and still empty isn't anything to save yet
+    setups: draft.setups.filter((r) => !isBlankSetup(r) || known.has(r.id) || sent.current.has(r.id)),
+    ...(removedSetups.length ? { removedSetups } : {}),
+  });
   latest.current = json;
   const dirty = json !== saved.current;
 
@@ -54,12 +74,13 @@ export function PrepEditor({
     const body = json;
     const base = saved.current;
     inFlight.current = true;
+    noteSent(sent.current, body);
     setStatus({ kind: "saving" });
     start(async () => {
       try {
         const res = await savePrepAction(date, JSON.parse(body), JSON.parse(base));
         if (res.ok) {
-          saved.current = body;
+          saved.current = confirmed(sent.current, body, base);
           failed.current = null;
           setStatus({ kind: "saved", at: res.savedAt });
         } else {
@@ -101,7 +122,8 @@ export function PrepEditor({
       const body = latest.current;
       if (body === saved.current || body === failed.current) return;
       const base = saved.current;
-      saved.current = body;
+      noteSent(sent.current, body);
+      saved.current = confirmed(sent.current, body, base);
       void savePrepAction(date, JSON.parse(body), JSON.parse(base)).catch(() => undefined);
     };
     window.addEventListener("pagehide", flush);
@@ -133,16 +155,40 @@ export function PrepEditor({
   const setSection = (k: PrepSectionKey, v: string) =>
     setDraft((d) => ({ ...d, [k]: v, status: d.status === "not_started" && v.trim() ? "in_progress" : d.status }));
 
+  const setSetups = (setups: SetupRow[]) =>
+    setDraft((d) => ({
+      ...d,
+      setups,
+      status: d.status === "not_started" && setups.some((r) => !isBlankSetup(r)) ? "in_progress" : d.status,
+    }));
+  const savedIds = new Set(
+    (JSON.parse(saved.current) as PrepDraft).setups.filter((r) => !isBlankSetup(r)).map((r) => r.id),
+  );
+
   const copyPrevious = () => {
     if (!previous) return;
-    if (hasContent(draft) && !window.confirm(`Replace this day's prep with ${previous.label}'s?`)) return;
-    setDraft(copyFrom(previous));
+    if (
+      hasContent(draft) &&
+      !window.confirm(
+        `Replace this day's prep with ${previous.label}'s?${draft.aTierSetups.trim() ? " Your setups written as text stay." : ""}`,
+      )
+    )
+      return;
+    setDraft(copyFrom(previous, nanoid, draft.aTierSetups));
+    if (previous.aTierSetups.trim()) setShowOldText(true);
   };
 
-  const field = (s: (typeof PREP_SECTIONS)[number]) => (
+  const setupFields = (s: (typeof PREP_SECTIONS)[number]) => (
+    <div key={s.key} className="grid gap-5">
+      <SetupRows rows={draft.setups} onChange={setSetups} openTrades={openTrades} links={links} savedIds={savedIds} />
+      {showOldText && textField(s, "Setups written as text", "Kept exactly as you typed it. New setups go in the rows above.")}
+    </div>
+  );
+
+  const textField = (s: (typeof PREP_SECTIONS)[number], label: string = s.label, hint?: string) => (
     <div key={s.key} className="grid gap-1.5">
       <label htmlFor={`prep-${s.key}`} className="text-15 font-medium">
-        {s.label}
+        {label}
       </label>
       <Textarea
         id={`prep-${s.key}`}
@@ -153,8 +199,10 @@ export function PrepEditor({
         maxLength={MAX_SECTION_CHARS}
         className="text-base leading-relaxed sm:text-sm"
       />
+      {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
     </div>
   );
+  const field = (s: (typeof PREP_SECTIONS)[number]) => (s.key === "aTierSetups" ? setupFields(s) : textField(s));
 
   return (
     <div className="flex min-w-0 flex-col gap-7" data-testid="prep-editor">
@@ -203,6 +251,18 @@ export function PrepEditor({
       </label>
     </div>
   );
+}
+
+type Body = PrepDraft & { removedSetups?: string[] };
+function noteSent(sent: Set<string>, body: string) {
+  for (const r of (JSON.parse(body) as Body).setups) sent.add(r.id);
+}
+/** What the server holds once it has accepted `body` (sent against `base`); the rows it took off are settled. */
+function confirmed(sent: Set<string>, body: string, base: string) {
+  const { removedSetups, ...b } = JSON.parse(body) as Body;
+  const gone = (JSON.parse(base) as Body).setups.map((r) => r.id).filter((id) => !b.setups.some((r) => r.id === id));
+  for (const id of [...(removedSetups ?? []), ...gone]) sent.delete(id);
+  return JSON.stringify(b);
 }
 
 function SaveState({ status, dirty }: { status: Status; dirty: boolean }) {

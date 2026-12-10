@@ -51,6 +51,7 @@ export function initialDraft(data: TradeEditData): Draft {
       entryRetests: journal?.entryRetests ?? null,
       maxRReached: journal?.maxRReached ?? null,
       riskMultiplier: journal?.riskMultiplier ?? null,
+      addRestAt: journal?.addRestAt ?? null,
       confluences: data.selected.confluences,
       slReasons: data.selected.slReasons,
       tpReasons: data.selected.tpReasons,

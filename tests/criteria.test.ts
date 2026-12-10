@@ -135,6 +135,7 @@ describe("criteria on trades", () => {
     sizingOk: null,
     inPrep: null,
     prepSetup: null,
+    prepSetupId: null,
   };
 
   /** two closed BTC longs: the first opened with a maker (limit) fill, the second with a taker (market) fill */
@@ -360,7 +361,7 @@ describe("criteria on trades", () => {
     // no prep that day yet
     expect((await loadTradeForEdit(db, accountId, a))!.prep).toEqual({ date: day, exists: false, status: null, setups: [] });
     await savePrep(db, day, { ...emptyPrep(), aTierSetups: "- Long 98k reclaim\nShort 104k sweep" });
-    expect((await loadTradeForEdit(db, accountId, a))!.prep).toMatchObject({ exists: true, setups: ["Long 98k reclaim", "Short 104k sweep"] });
+    expect((await loadTradeForEdit(db, accountId, a))!.prep).toMatchObject({ exists: true, setups: [{ id: null, label: "Long 98k reclaim" }, { id: null, label: "Short 104k sweep" }] });
 
     await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, inPrep: true, prepSetup: "Long 98k reclaim" } });
     // "not in prep" drops any line sent with it

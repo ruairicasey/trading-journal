@@ -588,6 +588,10 @@ export const tradeJournal = sqliteTable("trade_journal", {
   /** was it one of the A Tier Setups in the prep for the day you opened it (null = not marked), and which line */
   inPrep: integer("in_prep", { mode: "boolean" }),
   prepSetup: text("prep_setup"),
+  /** the prep_setups row it was (null = a line of the older text, or none); prep_setup keeps its wording when picked */
+  prepSetupId: text("prep_setup_id"),
+  /** where the rest of the position would be added: a level or zone, in your words */
+  addRestAt: text("add_rest_at"),
   // Manual-trade inputs (source=manual only)
   manualEntry: real("manual_entry"),
   manualExit: real("manual_exit"),
@@ -673,10 +677,44 @@ export const prepEntries = sqliteTable(
     alts: text("alts").notNull().default(""),
     onChain: text("on_chain").notNull().default(""),
     alertsDone: integer("alerts_done", { mode: "boolean" }).notNull().default(false),
+    /** when the status last became Done (null = not done, or marked before this was recorded) */
+    doneAt: integer("done_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("prep_entries_date_uq").on(t.date)],
+);
+
+// ─── [U] prep_setups — a day's A Tier Setups as rows (level or zone, direction, notes), beside prep_entries'
+//     a_tier_setups text, which is never converted. Removed rows are kept (deleted_at), so trades keep their link.
+export const prepSetups = sqliteTable(
+  "prep_setups",
+  {
+    id: id(),
+    /** local day "YYYY-MM-DD", as prep_entries.date */
+    date: text("date").notNull(),
+    sort: integer("sort").notNull().default(0),
+    level: text("level").notNull().default(""),
+    direction: text("direction", { enum: DIRECTIONS }),
+    /** one point per line */
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: integer("deleted_at"),
+  },
+  (t) => [index("prep_setups_date_idx").on(t.date, t.sort)],
+);
+
+// ─── [U] prep_setup_trades — trades you linked to a setup on the Prep page (e.g. one still open from an earlier day).
+//     The setup a trade was when you opened it is trade_journal.prep_setup_id.
+export const prepSetupTrades = sqliteTable(
+  "prep_setup_trades",
+  {
+    setupId: text("setup_id").notNull(),
+    tradeId: text("trade_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.setupId, t.tradeId] }), index("prep_setup_trades_trade_idx").on(t.tradeId)],
 );
 
 export const screenshots = sqliteTable(

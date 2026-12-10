@@ -7,8 +7,9 @@ test("in the prep: pick the day's A Tier Setup on a trade, see it on the Prep pa
     "select t.id from trades t where t.status = 'closed' and t.source = 'hyperliquid' order by t.entry_time desc limit 1 offset 2",
   );
   const id = String(row.id);
-  await sql("update trade_journal set in_prep = null, prep_setup = null where trade_id = ?", [id]);
+  await sql("update trade_journal set in_prep = null, prep_setup = null, prep_setup_id = null where trade_id = ?", [id]);
   await sql("delete from prep_entries");
+  await sql("delete from prep_setups");
 
   await page.goto(`/trades/${id}`);
   await page.waitForLoadState("networkidle");
@@ -33,6 +34,19 @@ test("in the prep: pick the day's A Tier Setup on a trade, see it on the Prep pa
   await page.goto(`/prep?date=${date}`);
   await expect(page.getByTestId("prep-trades")).toContainText("In the prep: Short 104k sweep");
 
+  // a setup row: picked by its row, so rewording it in the prep keeps the link
+  await sql("insert into prep_setups (id, date, sort, level, direction, notes, created_at, updated_at) values ('e2e-row-1', ?, 0, '98k', 'long', '', 0, 0)", [date]);
+  await page.goto(`/trades/${id}`);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("group", { name: "In the prep" }).getByRole("button", { name: "98k, long" }).click();
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect(page.getByTestId("save-status")).toContainText("Saved", { timeout: 10_000 });
+  await sql("update prep_setups set level = '97.5k' where id = 'e2e-row-1'");
+  await page.reload();
+  await expect(page.getByRole("group", { name: "In the prep" }).getByRole("button", { name: "97.5k, long" })).toHaveAttribute("aria-pressed", "true");
+  await page.goto(`/prep?date=${date}`);
+  await expect(page.getByTestId("prep-trades")).toContainText("In the prep: 97.5k, long");
+
   await page.goto("/trades?period=all&inPrep=yes");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
 
@@ -48,6 +62,7 @@ test("in the prep: pick the day's A Tier Setup on a trade, see it on the Prep pa
   await page.goto("/analytics?period=all");
   await expect(page.getByTestId("widget-in-prep")).toContainText("Not in prep");
 
-  await sql("update trade_journal set in_prep = null, prep_setup = null where trade_id = ?", [id]);
+  await sql("update trade_journal set in_prep = null, prep_setup = null, prep_setup_id = null where trade_id = ?", [id]);
   await sql("delete from prep_entries");
+  await sql("delete from prep_setups");
 });

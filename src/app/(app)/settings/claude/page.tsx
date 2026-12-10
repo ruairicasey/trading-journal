@@ -15,6 +15,9 @@ const FIELD: Record<string, string> = {
   entryApproach: "reacting or predicting",
   inPrep: "in the prep",
   prepSetup: "prep setup",
+  prepSetupId: "prep setup",
+  addRestAt: "add the rest at",
+  setups: "A Tier setup rows",
   rulesBroken: "rules broken",
   sizingOk: "sizing",
   maxRReached: "max R reached",
@@ -67,7 +70,7 @@ export default async function ClaudeSettingsPage() {
         at: w.at,
         what: w.kind === "trade" ? `${pairs.get(w.target) ?? "Trade"} journal` : `Prep ${w.target}`,
         href: w.kind === "trade" ? `/trades/${w.target}` : `/prep?date=${w.target}`,
-        fields: Object.keys(w.after).map((k) => FIELD[k] ?? k),
+        fields: [...new Set(Object.keys(w.after).filter((k) => k !== "setupOrder").map((k) => FIELD[k] ?? k))],
         undone: w.undoneAt !== null,
       }))}
     />

@@ -22,8 +22,9 @@ made (with Undo).
 |---|---|
 | `list_trades_to_journal` | Closed trades not reviewed, or missing A Tier Criteria, trade type, reacting/predicting or the prep answer; oldest first. No $ amounts unless asked. |
 | `get_trade` | One trade: figures, journal fields as labels, auto values, the prep for its day with the A Tier Setups, and the options. |
-| `update_trade_journal` | Writes journal answers: A Tier Criteria, trade type, reacting or predicting, in the prep (and which setup), rules broken, sizing, max R reached, grade, emotions, exit reason, mistakes, rationale, notes; marks reviewed. |
-| `get_prep` / `update_prep` | Reads or writes a day's prep (append by default, or replace a section; status; alerts tick; copy the previous day). |
+| `update_trade_journal` | Writes journal answers: A Tier Criteria, trade type, reacting or predicting, in the prep (and which setup), rules broken, sizing, max R reached, grade, emotions, exit reason, mistakes, rationale, notes, where the rest would be added; marks reviewed. |
+| `get_prep` / `update_prep` | Reads or writes a day's prep: A Tier Setups as rows (add, change, remove), sections (append by default, or replace), status, alerts tick, copy the previous day. |
+| `get_prep_for_post` | Read-only: a day's prep in structured form for drafting a post. Setups in order with any open trade linked to them (entry, target, stop, relative size, where the rest would be added). No $ sizes, P&L, balances, leverage or account names; your own text comes back as typed. |
 | `undo_last_write` | Undoes the latest write (or a given one). Fields changed again since are left alone. |
 
 ## Safety

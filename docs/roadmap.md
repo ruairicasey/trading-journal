@@ -176,10 +176,13 @@ stop distance checks, anything for on-chain trades.
    needs a cheap read-only tool for the waiting trades, the ordered questions with their options, and new fields to
    record that a trade was notified about or skipped. Never dollar amounts, P&L, balances or account names.
 
-8. Structured prep for drafting posts outside the journal. **Proposal awaiting approval; nothing built.** A skill in the
-   Claude app will read a finished prep through the connector and draft posts, which the owner publishes by hand.
-   (a) A read-only connector tool returning a day's prep in structured form: date, Draft or Done, each section's text, and
-   the A Tier Setups as a list (level or zone, direction, notes, and any open trade linked to the setup with its entry,
-   target and stop). Never dollar sizes, P&L, balances, leverage or account names. (b) Optionally a "prep is Done" signal,
-   read by the same Claude scheduled task as item 7. (c) The journal never posts anywhere and stores no social-media credentials. New fields
-   only: existing prep text and trade answers are never rewritten.
+8. ~~Structured prep for drafting posts outside the journal~~ **done**: a skill in the Claude app reads a finished prep
+   through the connector and drafts posts, which the owner publishes by hand. The journal never posts anywhere and stores
+   no social-media credentials. Migration 0022, add-only: A Tier Setups as rows (`prep_setups`: level or zone, direction,
+   notes, in order), beside the older text, which is never converted, changed or dropped; `prep_setup_trades` links an
+   open trade, also one held from an earlier day, to a setup; `prep_entries.done_at`; on the trade, `prep_setup_id` (the
+   row picked, so rewording it keeps the link) and `add_rest_at`. Rows save change by change and removed ones are kept
+   hidden. Read-only tool `get_prep_for_post`: date, Draft or Done, section text, setups with their open trades (entry,
+   target, stop, relative size, where the rest would be added); never dollar sizes, P&L, balances, leverage or account
+   names. `update_prep` writes rows, with undo. Limits: section text comes back as typed; an open cTrader trade has no
+   stop or target unless typed in (sync reads them after the close).

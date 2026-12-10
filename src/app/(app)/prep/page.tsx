@@ -4,16 +4,16 @@ import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { PrepEditor } from "@/components/prep/prep-editor";
 import { StatusPill } from "@/components/prep/status-pill";
-import { bullets, emptyPrep, isDate, shiftDate } from "@/lib/prep";
+import { emptyPrep, isDate, shiftDate } from "@/lib/prep";
 import { localDateKey } from "@/lib/periods";
 import { cn } from "@/lib/utils";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { getSetting } from "@/server/db/queries/settings";
-import { getPrep, listPrep, previousPrep, tradesOnDay } from "@/server/prep/prep";
+import { getPrep, listPrep, openTradesForPrep, previousPrep, setupLinks, tradesOnDay } from "@/server/prep/prep";
 import { getActiveScope } from "@/server/db/queries/settings";
 import { dayBoundsLocal } from "@/lib/periods";
-import { fmtSignedUsd, pnlClass } from "@/lib/format";
+import { fmtPrice, fmtSignedUsd, pnlClass } from "@/lib/format";
 import { Direction } from "@/components/trades/direction";
 
 type SP = Record<string, string | string[] | undefined>;
@@ -29,12 +29,16 @@ export default async function PrepPage({ searchParams }: { searchParams: Promise
   const db = getDb();
   const { active, walletId } = await getActiveScope();
   const bounds = dayBoundsLocal(date, tz);
-  const [entry, prev, list, dayTrades] = await Promise.all([
+  const [entry, prev, list, dayTrades, open] = await Promise.all([
     getPrep(db, date),
     previousPrep(db, date),
     listPrep(db),
     active && bounds ? tradesOnDay(db, active.id, bounds.start, bounds.end, walletId) : Promise.resolve([]),
+    openTradesForPrep(db),
   ]);
+  // linking is for trades open now: those opened by the end of the day you're looking at
+  const openThen = open.filter((x) => !bounds || (x.entryTime ?? 0) < bounds.end);
+  const links = Object.fromEntries(await setupLinks(db, entry?.setups.map((r) => r.id) ?? [], open));
   const marked = { yes: dayTrades.filter((x) => x.inPrep === true).length, no: dayTrades.filter((x) => x.inPrep === false).length };
   const { date: _d, updatedAt: _u, ...draft } = entry ?? { date, updatedAt: null, ...emptyPrep() };
   void _d;
@@ -80,6 +84,11 @@ export default async function PrepPage({ searchParams }: { searchParams: Promise
           date={date}
           initial={draft}
           previous={prev ? { ...prev, label: label(prev.date, "d MMM") } : null}
+          openTrades={openThen.map((x) => ({
+            id: x.id,
+            label: `${x.displayPair} ${x.direction} from ${fmtPrice(x.avgEntry)}`,
+          }))}
+          links={links}
         />
 
         <section aria-label="Trades this day" className="border-rule border-t pt-5 lg:col-start-1" data-testid="prep-trades">
@@ -128,7 +137,7 @@ export default async function PrepPage({ searchParams }: { searchParams: Promise
           ) : (
             <ul className="divide-rule divide-y" data-testid="prep-list">
               {list.map((e) => {
-                const n = bullets(e.aTierSetups).length;
+                const n = e.setupCount;
                 return (
                   <li key={e.date}>
                     <Link

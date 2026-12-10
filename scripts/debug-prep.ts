@@ -24,6 +24,12 @@ async function main() {
   const t = await db.all<{ name: string }>(sql`select name from sqlite_master where type = 'table' and name = 'prep_entries'`);
   console.log(`migration 0018 table: ${t.length ? "✓ prep_entries present" : "✗ missing"}`);
   if (!t.length) return;
+  // a fingerprint of everything typed (never the text), to compare before and after a change to the prep
+  const { createHash } = await import("node:crypto");
+  const typed = await db.all<Record<string, unknown>>(
+    sql`select date, htf_vwap, mtf_vwap, htf_range, flow, a_tier_setups, alts, on_chain, alerts_done, status from prep_entries order by date`,
+  );
+  console.log(`typed text: ${typed.length} entries, fingerprint ${createHash("sha256").update(JSON.stringify(typed.map((r) => Object.values(r)))).digest("hex").slice(0, 12)}`);
   const tzRow = await db.query.settings.findFirst({ where: eq(s.settings.key, "timezone") });
   const tz = (tzRow?.value as string) ?? getConfig().timezone;
   const today = localDateKey(Date.now(), tz);
@@ -32,6 +38,16 @@ async function main() {
   console.log(`entries: ${rows.length} (not started ${by("not_started")}, in progress ${by("in_progress")}, done ${by("done")})`);
   console.log(`today (${tz}): ${rows.find((r) => r.date === today)?.status ?? "no entry"}`);
   console.log(`A Tier setups listed: ${rows.reduce((a, r) => a + bullets(r.aTierSetups).length, 0)} across ${rows.filter((r) => bullets(r.aTierSetups).length).length} days`);
+  const rowTable = await db.all<{ name: string }>(sql`select name from sqlite_master where type = 'table' and name = 'prep_setups'`);
+  if (rowTable.length) {
+    const setups = await db.select().from(s.prepSetups);
+    const live = setups.filter((r) => !r.deletedAt);
+    const links = await db.select().from(s.prepSetupTrades);
+    const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(s.tradeJournal).where(sql`${s.tradeJournal.prepSetupId} is not null`);
+    console.log(
+      `setup rows: ${live.length} across ${new Set(live.map((r) => r.date)).size} days (${setups.length - live.length} removed) · linked on the Prep page ${links.length} · picked on a trade ${Number(n)}`,
+    );
+  } else console.log("setup rows: ✗ migration 0022 missing");
   console.log("\nRead-only. Never prints what you wrote.");
 }
 

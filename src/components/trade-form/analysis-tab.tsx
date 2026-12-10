@@ -2,6 +2,7 @@
 
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { GRADES, HTF_TIMEFRAMES, MARKET_CONDITIONS, TIMEFRAMES, TIMEFRAME_CLASSES } from "@/lib/enums";
 import { MARKET_CONDITION_LABELS, MAX_R_CHOICES, RISK_MULTIPLIERS } from "@/lib/journal-options";
 import { Field, NumberInput, Section, Segmented } from "./fields";
@@ -208,6 +209,16 @@ export function AnalysisTab({ data, value: a, onChange, standardRiskPct, stopLos
                 onChange={(v) => onChange({ riskMultiplier: v })}
               />
             </div>
+          </Field>
+          <Field label="Add the rest at" hint="If you're not at full size yet: the level or zone where you'd add.">
+            <Input
+              aria-label="Add the rest at"
+              className="h-8 max-w-sm"
+              maxLength={120}
+              placeholder="e.g. 94.5k to 95k"
+              value={a.addRestAt ?? ""}
+              onChange={(e) => onChange({ addRestAt: e.target.value || null })}
+            />
           </Field>
         </div>
       </Section>

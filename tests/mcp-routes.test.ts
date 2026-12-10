@@ -71,7 +71,7 @@ describe("the connector's routes end to end", () => {
     expect((await mcp(json(`${O}/api/mcp`, { jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "Bearer wrongwrongwrongwrongwrong" }))).status).toBe(401);
     const list = await mcp(json(`${O}/api/mcp`, { jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: `Bearer ${access_token}` }));
     expect(list.status).toBe(200);
-    expect(((await list.json()) as { result: { tools: unknown[] } }).result.tools).toHaveLength(6);
+    expect(((await list.json()) as { result: { tools: unknown[] } }).result.tools).toHaveLength(7);
     expect((await mcp(json(`${O}/api/mcp`, { jsonrpc: "2.0", method: "notifications/initialized" }, { authorization: `Bearer ${access_token}` }))).status).toBe(202);
     expect(mcpGet().status).toBe(405);
 

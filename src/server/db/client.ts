@@ -30,7 +30,13 @@ export function getDb(): DB {
   if (cfg.db.url.startsWith("file:")) {
     fs.mkdirSync(path.dirname(cfg.db.url.slice("file:".length)), { recursive: true });
   }
-  const client = createClient({ url: cfg.db.url, authToken: cfg.db.authToken });
+  // `timeout` is for local files only (dev, demo, e2e): wait for another connection's write instead of failing at once
+  // with "database is locked"
+  const client = createClient({
+    url: cfg.db.url,
+    authToken: cfg.db.authToken,
+    ...(cfg.db.url.startsWith("file:") ? { timeout: 5_000 } : {}),
+  });
   cache.client = client;
   cache.url = cfg.db.url;
   cache.db = drizzle(client, { schema });

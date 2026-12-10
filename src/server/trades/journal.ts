@@ -18,7 +18,8 @@ import { detectForTrade } from "../protection/apply";
 import { criteriaSince, markCriteriaStarted } from "../db/queries/trades";
 import { getConfig } from "../config";
 import { localDateKey } from "../../lib/periods";
-import { bullets } from "../../lib/prep";
+import { setupOptions } from "../../lib/prep";
+import { getSetups } from "../prep/prep";
 import { resolveMarket } from "./manual";
 
 const num = z.number().finite();
@@ -40,6 +41,8 @@ export const SystemFieldsSchema = z.object({
   /** one of that day's prep A Tier Setups? (null = not marked; absent from an older page = not marked) and which line */
   inPrep: z.boolean().nullable().default(null),
   prepSetup: z.string().trim().max(500).nullable().default(null),
+  /** the prep_setups row picked (null = a line of the older text, or none) */
+  prepSetupId: id.nullable().default(null),
 });
 export type SystemFields = z.infer<typeof SystemFieldsSchema>;
 
@@ -80,6 +83,8 @@ export const BasicInputSchema = z.object({
       entryRetests: z.number().int().min(0).max(20).nullable(),
       maxRReached: num.min(0).max(50).nullable(),
       riskMultiplier: num.min(0.05).max(10).nullable(),
+      /** absent from an older page: what's stored stays */
+      addRestAt: z.string().trim().max(120).nullable().optional(),
       confluences: z.array(id).max(200),
       slReasons: z.array(id).max(100),
       tpReasons: z.array(id).max(100),
@@ -118,6 +123,7 @@ export function systemFieldsOf(j: Partial<typeof s.tradeJournal.$inferSelect> | 
     sizingOk: j?.sizingOk ?? null,
     inPrep: j?.inPrep ?? null,
     prepSetup: j?.inPrep ? (j?.prepSetup ?? null) : null,
+    prepSetupId: j?.inPrep ? (j?.prepSetupId ?? null) : null,
   };
 }
 
@@ -137,9 +143,11 @@ export function systemChanges(next: SystemFields, base: SystemFields, stored: Sy
     out.aTierCriteria = merge(A_TIER_CRITERIA, n.aTierCriteria, b.aTierCriteria, stored.aTierCriteria);
   if (JSON.stringify(n.rulesBroken) !== JSON.stringify(b.rulesBroken))
     out.rulesBroken = merge(RULE_BREAKS, n.rulesBroken, b.rulesBroken, stored.rulesBroken);
-  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk", "inPrep", "prepSetup"] as const) {
+  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk", "inPrep"] as const) {
     if (n[k] !== b[k]) (out as Record<string, unknown>)[k] = n[k];
   }
+  // the setup picked is one answer in two columns (its row and its wording): written together
+  if (n.prepSetup !== b.prepSetup || n.prepSetupId !== b.prepSetupId) Object.assign(out, { prepSetup: n.prepSetup, prepSetupId: n.prepSetupId });
   return out;
 }
 
@@ -151,6 +159,7 @@ export function systemSet(v: SystemFields) {
     rulesBroken: cleanKeys(RULE_BREAKS, v.rulesBroken),
     // a setup line only goes with "in the prep"
     prepSetup: v.inPrep ? v.prepSetup || null : null,
+    prepSetupId: v.inPrep ? (v.prepSetupId ?? null) : null,
   };
 }
 
@@ -187,6 +196,7 @@ const ANALYSIS_COLS = [
   "entryRetests",
   "maxRReached",
   "riskMultiplier",
+  "addRestAt",
 ] as const;
 const NOTES_COLS = ["rationale", "postNotes", "reflection", "exitReasonId", "emotionAfterId", "processCompliant"] as const;
 /** the base's ids for a linked vocab kind, or null without that tab's base */
@@ -343,7 +353,7 @@ async function prepForTrade(db: DB, entryTime: number | null) {
   const tzRow = await db.query.settings.findFirst({ where: eq(s.settings.key, "timezone") });
   const date = localDateKey(entryTime, (tzRow?.value as string | undefined) ?? getConfig().timezone);
   const row = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, date) });
-  return { date, exists: !!row, status: row?.status ?? null, setups: bullets(row?.aTierSetups) };
+  return { date, exists: !!row, status: row?.status ?? null, setups: setupOptions(await getSetups(db, date), row?.aTierSetups) };
 }
 
 export type TradeEditData = NonNullable<Awaited<ReturnType<typeof loadTradeForEdit>>>;
@@ -516,6 +526,7 @@ export async function saveTradeBasic(
             entryRetests: input.analysis.entryRetests,
             maxRReached: input.analysis.maxRReached,
             riskMultiplier: input.analysis.riskMultiplier,
+            ...(input.analysis.addRestAt === undefined ? {} : { addRestAt: input.analysis.addRestAt || null }),
           }
         : {}),
       ...(n

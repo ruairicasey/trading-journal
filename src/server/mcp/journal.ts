@@ -36,9 +36,36 @@ import { fmtDateTime } from "../../lib/format";
 import { journalFloor, SINCE_START } from "../../lib/journal-start";
 import { outcomeOf, rMultiple } from "../../lib/outcome";
 import { dayBoundsLocal, localDateKey } from "../../lib/periods";
-import { bullets, emptyPrep, isDate, PREP_KEYS, PREP_SECTIONS, PREP_STATUS_LABEL, type PrepDraft } from "../../lib/prep";
+import { nanoid } from "nanoid";
+import {
+  bullets,
+  copyFrom,
+  emptyPrep,
+  hasContent,
+  isBlankSetup,
+  isDate,
+  MAX_LEVEL_CHARS,
+  MAX_SETUPS,
+  PREP_KEYS,
+  PREP_SECTIONS,
+  PREP_STATUS_LABEL,
+  setupOptions,
+  type PrepDraft,
+  type SetupOption,
+  type SetupRow,
+} from "../../lib/prep";
 import { criteriaSince, markCriteriaStarted } from "../db/queries/trades";
-import { PrepInputSchema } from "../prep/prep";
+import {
+  doneAtFor,
+  getPrep,
+  getSetups,
+  openTradesForPrep,
+  orderSetups,
+  PrepInputSchema,
+  previousPrep,
+  setupLinks,
+  writeSetups,
+} from "../prep/prep";
 
 export class ToolError extends Error {}
 
@@ -174,6 +201,7 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
   const detectedOrder = orderTypeFromCrossed(firstFill[0]?.crossed);
   const day = tr.entryTime ? localDateKey(tr.entryTime, tz) : null;
   const prep = day ? await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, day) }) : null;
+  const setups = day ? setupOptions(await getSetups(db, day), prep?.aTierSetups) : [];
   return {
     ...summary(tr, jr, tz, includeAmounts),
     journal: {
@@ -182,7 +210,9 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
       trade_type: jr?.tradeStyle ? TRADE_STYLE_LABEL[jr.tradeStyle] : null,
       reacting_or_predicting: jr?.entryApproach ? ENTRY_APPROACH_LABEL[jr.entryApproach] : null,
       in_prep: jr?.inPrep ?? null,
-      prep_setup: jr?.inPrep ? (jr.prepSetup ?? null) : null,
+      // a picked row shows its current wording
+      prep_setup: jr?.inPrep ? (setups.find((x) => x.id && x.id === jr.prepSetupId)?.label ?? jr.prepSetup ?? null) : null,
+      add_rest_at: jr?.addRestAt ?? null,
       rules_broken: cleanKeys(RULE_BREAKS, jr?.rulesBroken).map((k) => RULE_BREAK_LABEL[k]),
       sizing_followed: jr?.sizingOk ?? null,
       max_r_reached: jr?.maxRReached ?? null,
@@ -206,7 +236,7 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
           date: day,
           exists: !!prep,
           status: prep ? PREP_STATUS_LABEL[prep.status] : null,
-          a_tier_setups: bullets(prep?.aTierSetups),
+          a_tier_setups: setups.map((x) => x.label),
         }
       : null,
     options: {
@@ -232,6 +262,7 @@ export const TradePatch = z
     reacting_or_predicting: z.string().max(50).nullable(),
     in_prep: z.boolean().nullable(),
     prep_setup: z.string().trim().max(500).nullable(),
+    add_rest_at: z.string().trim().max(120).nullable(),
     rules_broken: z.array(z.string().max(100)).max(5),
     sizing_followed: z.boolean().nullable(),
     max_r_reached: z.number().finite().min(0).max(50).nullable(),
@@ -254,6 +285,8 @@ type Col =
   | "entryApproach"
   | "inPrep"
   | "prepSetup"
+  | "prepSetupId"
+  | "addRestAt"
   | "rulesBroken"
   | "sizingOk"
   | "maxRReached"
@@ -269,8 +302,13 @@ type Values = Partial<Record<Col | "mistakes", unknown>>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Resolve a patch into stored values (labels → keys / vocab ids). Throws on an unknown option. */
-async function resolve(db: DB, p: TradePatchInput): Promise<Values> {
+async function resolve(db: DB, p: TradePatchInput, daySetups: SetupOption[]): Promise<Values> {
   const v: Values = {};
+  // the wording given → that day's setup row when it names one (so rewording the row keeps the link), else just the text
+  const setup = (label: string | null | undefined) => {
+    const hit = label ? daySetups.find((x) => norm(x.label) === norm(label)) : undefined;
+    return { prepSetup: hit?.label ?? (label || null), prepSetupId: hit?.id ?? null };
+  };
   if (p.a_tier_criteria) v.aTierCriteria = cleanKeys(A_TIER_CRITERIA, p.a_tier_criteria.map((x) => pick(A_TIER_LABEL, x, "A Tier criterion")));
   if (p.trade_type !== undefined) v.tradeStyle = p.trade_type === null ? null : pick(TRADE_STYLE_LABEL, p.trade_type, "trade type");
   if (p.reacting_or_predicting !== undefined)
@@ -279,14 +317,13 @@ async function resolve(db: DB, p: TradePatchInput): Promise<Values> {
   // it (a line only goes with yes); a setup line means it was in the prep; clearing the line leaves the yes/no as it is
   if (p.in_prep !== undefined) {
     v.inPrep = p.in_prep;
-    if (p.in_prep !== true) v.prepSetup = null;
-    else if (p.prep_setup !== undefined) v.prepSetup = p.prep_setup || null;
+    if (p.in_prep !== true) Object.assign(v, setup(null));
+    else if (p.prep_setup !== undefined) Object.assign(v, setup(p.prep_setup));
   } else if (p.prep_setup !== undefined) {
-    if (p.prep_setup) {
-      v.inPrep = true;
-      v.prepSetup = p.prep_setup;
-    } else v.prepSetup = null;
+    if (p.prep_setup) v.inPrep = true;
+    Object.assign(v, setup(p.prep_setup));
   }
+  if (p.add_rest_at !== undefined) v.addRestAt = p.add_rest_at || null;
   if (p.rules_broken) v.rulesBroken = cleanKeys(RULE_BREAKS, p.rules_broken.map((x) => pick(RULE_BREAK_LABEL, x, "rule")));
   if (p.sizing_followed !== undefined) v.sizingOk = p.sizing_followed;
   if (p.max_r_reached !== undefined) v.maxRReached = p.max_r_reached;
@@ -324,13 +361,21 @@ async function currentValues(db: DB, tradeId: string, keys: (Col | "mistakes")[]
   return { exists: !!jr, cur };
 }
 
+/** "In the prep" is one answer in three columns: logged and undone together, or not at all. */
+const PREP_ANSWER = ["inPrep", "prepSetup", "prepSetupId"] as const;
+const isPrepAnswer = (k: string) => (PREP_ANSWER as readonly string[]).includes(k);
+
 /** Write values (already resolved) diff-only, in one transaction. Returns what changed. */
-async function writeTrade(db: DB, tradeId: string, accountId: string, next: Values, now: number) {
+async function writeTrade(db: DB, tradeId: string, accountId: string, given: Values, now: number) {
+  const next: Values = Object.keys(given).some(isPrepAnswer)
+    ? { ...(await currentValues(db, tradeId, [...PREP_ANSWER])).cur, ...given }
+    : given;
   const { exists, cur } = await currentValues(db, tradeId, Object.keys(next) as (Col | "mistakes")[]);
   const changed = (Object.keys(next) as (Col | "mistakes")[]).filter((k) => !same(cur[k], next[k]));
   if (!changed.length) return { changed, before: {}, after: {}, created: false };
-  const before = Object.fromEntries(changed.map((k) => [k, cur[k] ?? null]));
-  const after = Object.fromEntries(changed.map((k) => [k, next[k] ?? null]));
+  const logged = [...new Set([...changed, ...(changed.some(isPrepAnswer) ? PREP_ANSWER : [])])];
+  const before = Object.fromEntries(logged.map((k) => [k, cur[k] ?? null]));
+  const after = Object.fromEntries(logged.map((k) => [k, next[k] ?? null]));
   const cols = Object.fromEntries(changed.filter((k) => k !== "mistakes").map((k) => [k, next[k] ?? null])) as Partial<typeof j.$inferInsert>;
   await db.transaction(async (tx) => {
     if (Object.keys(cols).length || !exists) {
@@ -375,7 +420,13 @@ export async function updateTrade(
   }
   const tr = await db.query.trades.findFirst({ where: and(eq(t.id, tradeId), isNull(t.deletedAt)) });
   if (!tr) throw new ToolError("Trade not found");
-  const next = await resolve(db, p.data);
+  let daySetups: SetupOption[] = [];
+  if (p.data.prep_setup && tr.entryTime) {
+    const day = localDateKey(tr.entryTime, await timezone(db));
+    const entry = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, day) });
+    daySetups = setupOptions(await getSetups(db, day), entry?.aTierSetups);
+  }
+  const next = await resolve(db, p.data, daySetups);
   if (markReviewed) {
     const jr = await db.query.tradeJournal.findFirst({ where: eq(j.tradeId, tradeId) });
     if (!jr?.reviewedAt) next.reviewedAt = now;
@@ -384,7 +435,7 @@ export async function updateTrade(
   const w = await writeTrade(db, tradeId, tr.accountId, next, now);
   if (!w.changed.length) return { trade_id: tradeId, changed: [], write_id: null, note: "Nothing changed: those values were already set" };
   const writeId = await logWrite(db, { clientId, tool: "update_trade_journal", kind: "trade", target: tradeId, before: w.before, after: w.after, created: w.created }, now);
-  return { trade_id: tradeId, changed: w.changed.map(fieldName), write_id: writeId };
+  return { trade_id: tradeId, changed: fieldNames(w.changed), write_id: writeId };
 }
 
 const FIELD_NAME: Record<string, string> = {
@@ -393,6 +444,8 @@ const FIELD_NAME: Record<string, string> = {
   entryApproach: "reacting_or_predicting",
   inPrep: "in_prep",
   prepSetup: "prep_setup",
+  prepSetupId: "prep_setup",
+  addRestAt: "add_rest_at",
   rulesBroken: "rules_broken",
   sizingOk: "sizing_followed",
   maxRReached: "max_r_reached",
@@ -406,6 +459,7 @@ const FIELD_NAME: Record<string, string> = {
   reviewedAt: "reviewed",
 };
 const fieldName = (k: string) => FIELD_NAME[k] ?? k;
+const fieldNames = (ks: string[]) => [...new Set(ks.map(fieldName))];
 
 // ─── prep ───────────────────────────────────────────────────────────────────────────
 
@@ -418,34 +472,52 @@ const SECTION_KEY: Record<string, (typeof PREP_KEYS)[number]> = {
   alts_tradfi_spaghetti: "alts",
   on_chain: "onChain",
 };
-const sectionName = (k: string) => Object.entries(SECTION_KEY).find(([, v]) => v === k)?.[0] ?? k;
+const sectionName = (k: string) =>
+  k === "alertsDone" ? "alerts_and_journal_done" : (Object.entries(SECTION_KEY).find(([, v]) => v === k)?.[0] ?? k);
+
+/** what a setup row holds, for the write log (null = not there, or removed) */
+type SetupValue = Pick<SetupRow, "level" | "direction" | "notes"> | null;
+const setupValue = (r: SetupRow | undefined): SetupValue =>
+  r ? { level: r.level, direction: r.direction, notes: r.notes } : null;
+const setupOut = (r: SetupRow) => ({ setup_id: r.id, level: r.level.trim() || null, direction: r.direction, notes: bullets(r.notes) });
 
 export async function readPrep(db: DB, rawDate: string | undefined) {
   const tz = await timezone(db);
   const date = rawDate ?? localDateKey(Date.now(), tz);
   if (!isDate(date)) throw new ToolError("Date must be YYYY-MM-DD");
-  const row = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, date) });
+  const row = await getPrep(db, date);
   const prev = await db
     .select({ date: s.prepEntries.date })
     .from(s.prepEntries)
     .where(lt(s.prepEntries.date, date))
     .orderBy(desc(s.prepEntries.date))
     .limit(1);
-  const d: PrepDraft = row ? { ...row } : emptyPrep();
+  const d: PrepDraft = row ?? emptyPrep();
   const bounds = dayBoundsLocal(date, tz);
   const dayTrades = bounds
     ? await db
-        .select({ id: t.id, pair: t.displayPair, direction: t.direction, inPrep: j.inPrep, prepSetup: j.prepSetup })
+        .select({ id: t.id, pair: t.displayPair, direction: t.direction, inPrep: j.inPrep, prepSetup: j.prepSetup, setupId: j.prepSetupId })
         .from(t)
         .leftJoin(j, eq(j.tradeId, t.id))
-        .where(and(isNull(t.deletedAt), sql`${t.entryTime} >= ${bounds.start}`, sql`${t.entryTime} < ${bounds.end}`))
+        .where(
+          and(
+            isNull(t.deletedAt),
+            sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,
+            sql`${t.entryTime} >= ${bounds.start}`,
+            sql`${t.entryTime} < ${bounds.end}`,
+          ),
+        )
     : [];
   return {
     date,
     timezone: tz,
     exists: !!row,
     status: PREP_STATUS_LABEL[d.status],
-    sections: Object.fromEntries(PREP_SECTIONS.map((x) => [sectionName(x.key), { label: x.label, bullets: bullets(d[x.key]) }])),
+    sections: Object.fromEntries(PREP_SECTIONS.map((x) => [
+        sectionName(x.key),
+        { label: x.key === "aTierSetups" ? "A Tier Setups written as text (older)" : x.label, bullets: bullets(d[x.key]) },
+      ])),
+    a_tier_setups: d.setups.filter((r) => !isBlankSetup(r)).map(setupOut),
     alerts_and_journal_done: d.alertsDone,
     previous_entry_date: prev[0]?.date ?? null,
     trades_opened_that_day: dayTrades.map((x) => ({
@@ -453,8 +525,64 @@ export async function readPrep(db: DB, rawDate: string | undefined) {
       pair: x.pair,
       direction: x.direction,
       in_prep: x.inPrep ?? null,
-      prep_setup: x.inPrep ? x.prepSetup : null,
+      prep_setup: x.inPrep
+        ? (setupOptions(d.setups, null).find((o) => o.id === x.setupId)?.label ?? x.prepSetup)
+        : null,
     })),
+  };
+}
+
+// ─── prep, for drafting a post ──────────────────────────────────────────────────────
+
+const relativeSize = (m: number | null) =>
+  m === null ? null : m === 1 ? "full size" : m === 0.5 ? "half size" : m === 0.25 ? "quarter size" : `${m}x standard size`;
+
+/**
+ * A day's prep in structured form, for drafting a post from. READ-ONLY, and built field by field so nothing else can
+ * ride along: no dollar size, P&L, balance, leverage, fee, account, wallet or trade id. The owner's own words (sections
+ * and notes) come back as typed.
+ */
+export async function prepForPost(db: DB, rawDate: string | undefined) {
+  const tz = await timezone(db);
+  const date = rawDate ?? localDateKey(Date.now(), tz);
+  if (!isDate(date)) throw new ToolError("Date must be YYYY-MM-DD");
+  const entry = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, date) });
+  const setups = entry ? (await getSetups(db, date)).filter((r) => !isBlankSetup(r)) : [];
+  const open = setups.length ? await openTradesForPrep(db) : [];
+  const links = await setupLinks(db, setups.map((r) => r.id), open);
+  const unstructured = bullets(entry?.aTierSetups);
+  return {
+    date,
+    exists: !!entry,
+    status: entry?.status === "done" ? "Done" : "Draft",
+    marked_done_at: entry?.status === "done" && entry.doneAt ? new Date(entry.doneAt).toISOString() : null,
+    sections: PREP_SECTIONS.filter((x) => x.key !== "aTierSetups").map((x) => ({ label: x.label, text: (entry?.[x.key] ?? "").trim() })),
+    a_tier_setups: setups.map((r) => {
+      const l = links.get(r.id)!;
+      const on = open.filter((x) => l.picked.includes(x.id) || l.linked.includes(x.id));
+      return {
+        level: r.level.trim() || null,
+        direction: r.direction,
+        notes: bullets(r.notes),
+        active: on.length > 0,
+        open_trades: on.map((x) => ({
+          pair: x.displayPair,
+          direction: x.direction,
+          entry: round(x.avgEntry),
+          target: round(x.takeProfit),
+          stop: round(x.stopLoss),
+          relative_size: relativeSize(x.riskMultiplier),
+          add_rest_at: x.addRestAt,
+        })),
+      };
+    }),
+    ...(unstructured.length
+      ? {
+          unstructured_a_tier_lines: unstructured,
+          unstructured_note:
+            "Older free-text lines. Which are setups and which are notes isn't known: ask the owner, don't guess a level or direction.",
+        }
+      : {}),
   };
 }
 
@@ -467,6 +595,21 @@ export const PrepPatch = z
     sections: z.record(z.string(), z.array(z.string().max(1000)).max(50)).optional(),
     mode: z.enum(["append", "replace"]).default("append"),
     copy_previous: z.boolean().optional(),
+    /** setups as rows: without setup_id it's added at the end; with one, only the fields given change */
+    a_tier_setups: z
+      .array(
+        z
+          .object({
+            setup_id: z.string().max(64).optional(),
+            level: z.string().trim().max(MAX_LEVEL_CHARS).nullable().optional(),
+            direction: z.enum(["long", "short"]).nullable().optional(),
+            notes: z.array(z.string().max(500)).max(20).optional(),
+          })
+          .strict(),
+      )
+      .max(MAX_SETUPS)
+      .optional(),
+    remove_setup_ids: z.array(z.string().max(64)).max(MAX_SETUPS).optional(),
   })
   .strict();
 
@@ -479,18 +622,22 @@ export async function updatePrep(db: DB, clientId: string | null, raw: unknown, 
   const tz = await timezone(db);
   const date = p.data.date ?? localDateKey(now, tz);
   if (!isDate(date)) throw new ToolError("Date must be YYYY-MM-DD");
-  const row = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, date) });
+  const row = await getPrep(db, date);
   const cur: PrepDraft = row
-    ? { status: row.status, alertsDone: row.alertsDone, ...(Object.fromEntries(PREP_KEYS.map((k) => [k, row[k]])) as Record<(typeof PREP_KEYS)[number], string>) }
+    ? {
+        status: row.status,
+        alertsDone: row.alertsDone,
+        setups: row.setups,
+        ...(Object.fromEntries(PREP_KEYS.map((k) => [k, row[k]])) as Record<(typeof PREP_KEYS)[number], string>),
+      }
     : emptyPrep();
-  const next: PrepDraft = { ...cur };
+  let next: PrepDraft = { ...cur };
   if (p.data.copy_previous) {
-    if (PREP_KEYS.some((k) => cur[k].trim()) && p.data.mode !== "replace")
+    if (hasContent({ ...cur, alertsDone: false }) && p.data.mode !== "replace")
       throw new ToolError("That day's prep already has content: say mode replace to overwrite it with the previous entry");
-    const [prev] = await db.select().from(s.prepEntries).where(lt(s.prepEntries.date, date)).orderBy(desc(s.prepEntries.date)).limit(1);
+    const prev = await previousPrep(db, date);
     if (!prev) throw new ToolError("No earlier prep entry to copy");
-    for (const k of PREP_KEYS) next[k] = prev[k];
-    if (next.status === "not_started") next.status = "in_progress";
+    next = { ...copyFrom(prev, nanoid, cur.aTierSetups), alertsDone: cur.alertsDone, status: cur.status === "not_started" ? "in_progress" : cur.status };
   }
   for (const [name, lines] of Object.entries(p.data.sections ?? {})) {
     const key = SECTION_KEY[name] ?? PREP_SECTIONS.find((x) => norm(x.label) === norm(name))?.key;
@@ -498,18 +645,50 @@ export async function updatePrep(db: DB, clientId: string | null, raw: unknown, 
     const add = lines.map((l) => l.trim()).filter(Boolean).join("\n");
     next[key] = p.data.mode === "replace" ? add : [next[key].trim(), add].filter(Boolean).join("\n");
   }
+  const gone = p.data.remove_setup_ids ?? [];
+  for (const id of [...gone, ...(p.data.a_tier_setups ?? []).flatMap((x) => x.setup_id ?? [])])
+    if (!next.setups.some((r) => r.id === id)) throw new ToolError("Unknown setup_id for that day: read the prep again");
+  next.setups = next.setups.filter((r) => !gone.includes(r.id));
+  for (const x of p.data.a_tier_setups ?? []) {
+    const given = {
+      ...(x.level === undefined ? {} : { level: x.level ?? "" }),
+      ...(x.direction === undefined ? {} : { direction: x.direction }),
+      ...(x.notes === undefined ? {} : { notes: x.notes.map((l) => l.trim()).filter(Boolean).join("\n") }),
+    };
+    if (x.setup_id) next.setups = next.setups.map((r) => (r.id === x.setup_id ? { ...r, ...given } : r));
+    else {
+      const added = { id: nanoid(), level: "", direction: null, notes: "", ...given };
+      if (isBlankSetup(added)) throw new ToolError("A new setup needs a level, a direction or a note");
+      next.setups = [...next.setups, added];
+    }
+  }
   if (p.data.alerts_and_journal_done !== undefined) next.alertsDone = p.data.alerts_and_journal_done;
   if (p.data.status !== undefined) next.status = pick(PREP_STATUS_LABEL, p.data.status.replace(/ /g, "_"), "status") as PrepDraft["status"];
-  else if (next.status === "not_started" && PREP_KEYS.some((k) => next[k].trim())) next.status = "in_progress";
+  else if (next.status === "not_started" && hasContent({ ...next, alertsDone: false })) next.status = "in_progress";
   const valid = PrepInputSchema.safeParse(next);
-  if (!valid.success) throw new ToolError("A section is too long");
+  if (!valid.success) throw new ToolError("A section is too long, or there are too many setups");
+  const { setups: nextSetups, removedSetups: _r, ...entry } = { ...valid.data, setups: next.setups };
+  void _r;
   const keys = (["status", "alertsDone", ...PREP_KEYS] as const).filter((k) => !same(cur[k], next[k]));
-  if (!keys.length) return { date, changed: [], write_id: null, note: "Nothing changed" };
+  const setupIds = [...new Set([...cur.setups, ...nextSetups].map((r) => r.id))].filter(
+    (id) => !same(setupValue(cur.setups.find((r) => r.id === id)), setupValue(nextSetups.find((r) => r.id === id))),
+  );
+  if (!keys.length && !setupIds.length) return { date, changed: [], write_id: null, note: "Nothing changed" };
   const set = Object.fromEntries(keys.map((k) => [k, next[k]]));
-  await db
-    .insert(s.prepEntries)
-    .values({ date, ...valid.data, createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: s.prepEntries.date, set: { ...set, updatedAt: now } });
+  const done = doneAtFor(row ? cur.status : null, next.status, now);
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(s.prepEntries)
+      .values({ date, ...entry, ...done, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: s.prepEntries.date, set: { ...set, ...done, updatedAt: now } });
+    await writeSetups(tx, date, nextSetups, cur.setups, now);
+  });
+  const rowsOf = (rows: SetupRow[]) =>
+    setupIds.length ? {
+          setups: Object.fromEntries(setupIds.map((id) => [id, setupValue(rows.find((r) => r.id === id))])),
+          setupOrder: rows.map((r) => r.id),
+        }
+      : {};
   const writeId = await logWrite(
     db,
     {
@@ -517,13 +696,29 @@ export async function updatePrep(db: DB, clientId: string | null, raw: unknown, 
       tool: "update_prep",
       kind: "prep",
       target: date,
-      before: Object.fromEntries(keys.map((k) => [k, cur[k]])),
-      after: set,
+      before: { ...Object.fromEntries(keys.map((k) => [k, cur[k]])), ...rowsOf(cur.setups) },
+      after: { ...set, ...rowsOf(nextSetups) },
       created: !row,
     },
     now,
   );
-  return { date, changed: keys.map((k) => (k === "alertsDone" ? "alerts_and_journal_done" : sectionName(k))), write_id: writeId };
+  return {
+    date,
+    changed: [...keys.map(sectionName), ...(setupIds.length ? ["a_tier_setup_rows"] : [])],
+    write_id: writeId,
+    a_tier_setups: nextSetups.map(setupOut),
+  };
+}
+
+/** `live` as it is now, with the ids of `order` it lacks put back after the neighbour they had there. */
+function placeInto(live: string[], order: string[]) {
+  const out = [...live];
+  for (const [i, id] of order.entries()) {
+    if (out.includes(id)) continue;
+    const before = order.slice(0, i).reverse().find((x) => out.includes(x));
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, id);
+  }
+  return out;
 }
 
 // ─── undo ───────────────────────────────────────────────────────────────────────────
@@ -550,8 +745,9 @@ export async function undoWrite(db: DB, clientId: string | null, writeId: string
     const keys = Object.keys(w.after) as (Col | "mistakes")[];
     const { cur } = await currentValues(db, w.target, keys);
     const back: Values = {};
+    const prepChanged = keys.some((k) => isPrepAnswer(k) && !same(cur[k], w.after[k]));
     for (const k of keys) {
-      if (same(cur[k], w.after[k])) {
+      if (same(cur[k], w.after[k]) && !(prepChanged && isPrepAnswer(k))) {
         back[k] = w.before[k];
         restored.push(fieldName(k));
       } else skipped.push(fieldName(k));
@@ -561,20 +757,42 @@ export async function undoWrite(db: DB, clientId: string | null, writeId: string
     const row = await db.query.prepEntries.findFirst({ where: eq(s.prepEntries.date, w.target) });
     const set: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(w.after)) {
+      if (k === "setups" || k === "setupOrder") continue;
       if (row && same((row as Record<string, unknown>)[k], v)) {
         set[k] = w.before[k];
-        restored.push(k === "alertsDone" ? "alerts_and_journal_done" : sectionName(k));
-      } else skipped.push(k === "alertsDone" ? "alerts_and_journal_done" : sectionName(k));
+        restored.push(sectionName(k));
+      } else skipped.push(sectionName(k));
     }
-    if (Object.keys(set).length) await db.update(s.prepEntries).set({ ...set, updatedAt: now }).where(eq(s.prepEntries.date, w.target));
+    if (row && set.status !== undefined) Object.assign(set, doneAtFor(row.status, set.status as PrepDraft["status"], now));
+    // setup rows, one by one: a row changed again since is left alone
+    const was = (w.before.setups ?? {}) as Record<string, SetupValue>;
+    const rowsNow = await getSetups(db, w.target);
+    const back: { id: string; to: SetupValue }[] = [];
+    for (const [id, v] of Object.entries((w.after.setups ?? {}) as Record<string, SetupValue>)) {
+      if (same(setupValue(rowsNow.find((r) => r.id === id)), v)) back.push({ id, to: was[id] ?? null });
+      else if (!skipped.includes("a_tier_setup_rows")) skipped.push("a_tier_setup_rows");
+    }
+    if (back.length) restored.push("a_tier_setup_rows");
+    await db.transaction(async (tx) => {
+      if (Object.keys(set).length) await tx.update(s.prepEntries).set({ ...set, updatedAt: now }).where(eq(s.prepEntries.date, w.target));
+      for (const b of back)
+        await tx
+          .update(s.prepSetups)
+          .set(b.to ? { ...b.to, deletedAt: null, updatedAt: now } : { deletedAt: now, updatedAt: now })
+          .where(and(eq(s.prepSetups.id, b.id), eq(s.prepSetups.date, w.target)));
+      // back in the order they had, unless you've rearranged them since (then only the returned rows find their place)
+      const order = (w.before.setupOrder ?? []) as string[];
+      const rearranged = !same(rowsNow.map((r) => r.id), w.after.setupOrder ?? []);
+      if (back.length) await orderSetups(tx, w.target, rearranged ? placeInto(rowsNow.map((r) => r.id), order) : order);
+    });
   }
   await db.update(s.mcpWrites).set({ undoneAt: now }).where(eq(s.mcpWrites.id, w.id));
   return {
     undone_write_id: w.id,
     tool: w.tool,
     target: w.target,
-    restored,
-    left_alone: skipped,
+    restored: [...new Set(restored)],
+    left_alone: [...new Set(skipped)],
     ...(skipped.length ? { note: "Fields changed again since that write were left as they are" } : {}),
   };
 }
