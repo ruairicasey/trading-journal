@@ -47,6 +47,21 @@ async function main() {
     console.log(
       `setup rows: ${live.length} across ${new Set(live.map((r) => r.date)).size} days (${setups.length - live.length} removed) · linked on the Prep page ${links.length} · picked on a trade ${Number(n)}`,
     );
+    // what get_prep_for_post would return for the newest entry: its shape, and that nothing private is in it
+    const newest = rows.map((r) => r.date).sort().at(-1);
+    if (newest) {
+      const { prepForPost } = await import("../src/server/mcp/journal");
+      const out = await prepForPost(db, newest);
+      const text = JSON.stringify(out);
+      const ids = [
+        ...(await db.select({ v: s.accounts.id }).from(s.accounts)),
+        ...(await db.select({ v: s.wallets.address }).from(s.wallets)),
+        ...(await db.select({ v: s.trades.id }).from(s.trades)),
+      ];
+      console.log(
+        `post tool (newest entry): ${out.status}, ${out.sections.filter((x) => x.text).length} sections with text, ${out.a_tier_setups.length} setup rows (${out.a_tier_setups.filter((x) => x.active).length} active), ${out.unstructured_a_tier_lines?.length ?? 0} older text lines · ids or addresses in it: ${ids.some((x) => text.includes(x.v)) ? "✗ YES" : "✓ none"}`,
+      );
+    }
   } else console.log("setup rows: ✗ migration 0022 missing");
   console.log("\nRead-only. Never prints what you wrote.");
 }
