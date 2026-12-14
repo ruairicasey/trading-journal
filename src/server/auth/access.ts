@@ -9,6 +9,7 @@ import type { AuthEnv } from "./env";
 export const PUBLIC_PATHS = [
   "/login",
   "/api/auth/login",
+  "/api/auth/passkey",
   "/api/sync/cron",
   "/robots.txt",
   "/favicon.ico",

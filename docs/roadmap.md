@@ -186,3 +186,10 @@ stop distance checks, anything for on-chain trades.
    target, stop, relative size, where the rest would be added); never dollar sizes, P&L, balances, leverage or account
    names. `update_prep` writes rows, with undo. Limits: section text comes back as typed; an open cTrader trade has no
    stop or target unless typed in (sync reads them after the close).
+
+- ~~Passkey sign-in and longer sessions~~ **done**: sign in with a passkey (WebAuthn: Touch ID, Face ID), added per device
+  under Settings → Sign-in from a signed-in session only (migration 0023: `passkeys`, public keys only, removed ones
+  kept as a record; `webauthn_challenges`, one-time and five minutes). The password stays as a fallback. Sessions last
+  a year and are rolling: middleware renews the cookie at most once a day on a visit. Production still fails closed,
+  failures are rate-limited per IP, and the Claude connector's OAuth flow is unchanged. Adding a passkey once one exists
+  needs a sign-in from the last ten minutes. `AUTH_SESSION_EPOCH` signs every device out.

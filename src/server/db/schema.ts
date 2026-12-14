@@ -830,3 +830,30 @@ export const mcpWrites = sqliteTable(
   },
   (t) => [index("mcp_writes_at_idx").on(t.at)],
 );
+
+// ─── [U] passkeys — WebAuthn credentials for signing in (src/server/auth/passkeys.ts). Only the public key is stored. ─
+export const passkeys = sqliteTable("passkeys", {
+  /** the credential id (base64url) */
+  id: text("id").primaryKey(),
+  /** COSE public key, base64url */
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** your name for the device ("MacBook", "iPhone") */
+  name: text("name").notNull(),
+  /** the site it was made for: a passkey only works on that host */
+  rpId: text("rp_id").notNull(),
+  deviceType: text("device_type"),
+  backedUp: integer("backed_up", { mode: "boolean" }).notNull().default(false),
+  createdAt: createdAt(),
+  lastUsedAt: integer("last_used_at"),
+  /** removed in Settings: kept for the record, never accepted again */
+  removedAt: integer("removed_at"),
+});
+
+/** [X] One-time WebAuthn challenges (SHA-256 only), each used once within a few minutes. */
+export const webauthnChallenges = sqliteTable("webauthn_challenges", {
+  hash: text("hash").primaryKey(),
+  purpose: text("purpose", { enum: ["register", "login"] }).notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});

@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { decideAccess, safeNext } from "@/server/auth/access";
 import { readAuthEnv } from "@/server/auth/env";
 import { bearerToken, hashPassword, safeEqual, verifyPassword } from "@/server/auth/password";
-import { attemptKey, clearFailures, lockedFor, MAX_ATTEMPTS, recordFailure } from "@/server/auth/rate-limit";
+import { attemptKey, clearFailures, lockedFor, MAX_ATTEMPTS, recordFailure, underLimit } from "@/server/auth/rate-limit";
 import { createSessionToken, SESSION_TTL_SECONDS, verifySessionToken } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { runMigrations } from "@/server/db/bootstrap";
@@ -53,7 +53,7 @@ describe("session tokens", () => {
     expect(await verifySessionToken(t.slice(0, -2) + "xx", SECRET)).toBe(false);
     expect(await verifySessionToken(undefined, SECRET)).toBe(false);
     expect(await verifySessionToken(t, undefined)).toBe(false);
-    const later = Date.now() + (SESSION_TTL_SECONDS + 60) * 1000;
+    const later = Date.now() + (SESSION_TTL_SECONDS + 60) * 1000; // a year and a minute
     expect(await verifySessionToken(t, SECRET, later)).toBe(false);
   });
 });
@@ -137,6 +137,23 @@ describe("login rate limiting", () => {
     expect(await lockedFor(db, key, now + 16 * 60_000)).toBe(0);
     await clearFailures(db, key);
     expect(await lockedFor(db, key, now)).toBe(0);
+  });
+
+  test("parallel failures and requests are all counted (atomic), and a new window starts over", async () => {
+    const db = getDb();
+    const key = attemptKey("203.0.113.8", SECRET);
+    const now = Date.now();
+    const results = await Promise.all(Array.from({ length: 12 }, () => recordFailure(db, key, now)));
+    expect(results.map((r) => r.count).sort((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    expect(await lockedFor(db, key, now)).toBeGreaterThan(0);
+    const later = now + 16 * 60_000;
+    expect((await recordFailure(db, key, later)).count).toBe(1);
+    expect(await lockedFor(db, key, later)).toBe(0);
+
+    const k2 = "limit-test";
+    const ok = await Promise.all(Array.from({ length: 30 }, () => underLimit(db, k2, 20, 60_000, now)));
+    expect(ok.filter(Boolean)).toHaveLength(20);
+    expect(await underLimit(db, k2, 20, 60_000, now + 61_000)).toBe(true);
   });
 });
 

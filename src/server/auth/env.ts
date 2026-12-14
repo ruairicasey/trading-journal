@@ -11,6 +11,8 @@ export type AuthEnv = {
   passwordHash?: string;
   secret?: string;
   cronSecret?: string;
+  /** AUTH_SESSION_EPOCH: change it (any value) to sign every device out, without changing AUTH_SECRET */
+  sessionEpoch?: string;
   production: boolean;
   isPreview: boolean;
   authEnabled: boolean;
@@ -24,6 +26,7 @@ export function readAuthEnv(env: Record<string, string | undefined> = process.en
   const passwordHash = val(env.AUTH_PASSWORD_HASH);
   const secret = val(env.AUTH_SECRET);
   const cronSecret = val(env.CRON_SECRET);
+  const sessionEpoch = val(env.AUTH_SESSION_EPOCH);
   const production = env.NODE_ENV === "production";
   const isPreview = env.VERCEL_ENV === "preview";
   const authEnabled = production || !!passwordHash;
@@ -35,5 +38,5 @@ export function readAuthEnv(env: Record<string, string | undefined> = process.en
     else if (!secret) misconfigured = "AUTH_SECRET is not set";
     else if (secret.length < MIN_SECRET_LENGTH) misconfigured = `AUTH_SECRET must be at least ${MIN_SECRET_LENGTH} characters`;
   }
-  return { passwordHash, secret, cronSecret, production, isPreview, authEnabled, misconfigured };
+  return { passwordHash, secret, cronSecret, sessionEpoch, production, isPreview, authEnabled, misconfigured };
 }

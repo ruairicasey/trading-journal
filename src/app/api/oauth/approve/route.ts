@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db/client";
 import { checkAuthorize, issueCode, mcpEnabled } from "@/server/mcp/oauth";
-import { noStore, notFound, originOf, readBody } from "@/server/mcp/http";
+import { noStore, notFound, readBody } from "@/server/mcp/http";
+import { sameOrigin } from "@/server/auth/same-origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,10 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   if (!mcpEnabled()) return notFound();
-  const site = req.headers.get("sec-fetch-site");
-  const origin = req.headers.get("origin");
-  const sameSite = site ? site === "same-origin" : origin === originOf(req) || origin === "null";
-  if (!sameSite) return new NextResponse("Forbidden", { status: 403, headers: noStore });
+  if (!sameOrigin(req)) return new NextResponse("Forbidden", { status: 403, headers: noStore });
   const body = await readBody(req);
   const db = getDb();
   const ok = await checkAuthorize(db, body);

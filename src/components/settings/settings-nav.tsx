@@ -12,6 +12,7 @@ const LINKS: { href: string; label: string; soon?: boolean }[] = [
   { href: "/settings/wallets", label: "Wallets & sync" },
   { href: "/settings/ctrader", label: "cTrader" },
   { href: "/settings/claude", label: "Claude" },
+  { href: "/settings/sign-in", label: "Sign-in" },
 ];
 
 export function SettingsNav() {

@@ -232,15 +232,5 @@ export async function verifyAccessToken(db: DB, header: string | null, now = Dat
   return client.id;
 }
 
-/** A plain request counter per key (keyed hash of the IP): true while under `max` in the current window. */
-export async function underLimit(db: DB, key: string, max: number, windowMs: number, now = Date.now()) {
-  const row = await db.query.authAttempts.findFirst({ where: eq(s.authAttempts.key, key) });
-  const fresh = !row || now - row.windowStart > windowMs;
-  const count = fresh ? 1 : row.count + 1;
-  await db
-    .insert(s.authAttempts)
-    .values({ key, count, windowStart: fresh ? now : row.windowStart })
-    .onConflictDoUpdate({ target: s.authAttempts.key, set: { count, windowStart: fresh ? now : row!.windowStart } });
-  return count <= max;
-}
+export { underLimit } from "../auth/rate-limit";
 export const REGISTRATIONS_PER_HOUR = 30;

@@ -99,7 +99,10 @@ exit reasons, mistakes and emotions are all editable under **Settings → Journa
 - **Guard rails.** A pre-commit hook (`scripts/check-secrets.mjs`) and CI (the same script plus gitleaks) block env files, databases,
   wallet addresses, keys and password hashes. Fixtures and demo data are synthetic.
 - **Deployed instances fail closed.**
-  - Every page and API route needs your password, and the app returns 503 everywhere if that isn't configured.
+  - Every page and API route needs you signed in, and the app returns 503 everywhere if login isn't configured.
+  - Sign in with a **passkey** (Touch ID, Face ID or your device PIN; add one per device under Settings → Sign-in,
+    only while signed in) or the password, which stays as a fallback. A sign-in lasts a year from your last visit on
+    that device. Only each passkey's public key is stored; failed attempts are rate-limited.
   - Preview deployments get no data.
   - Screenshots sit in a private bucket and are served only to a logged-in session.
 

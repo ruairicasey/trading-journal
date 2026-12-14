@@ -5,19 +5,38 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { decideAccess } from "@/server/auth/access";
 import { readAuthEnv } from "@/server/auth/env";
-import { SESSION_COOKIE, verifySessionToken } from "@/server/auth/session";
+import {
+  createSessionToken,
+  readSessionToken,
+  SESSION_COOKIE,
+  sessionCookieOptions,
+  sessionNeedsRenewal,
+} from "@/server/auth/session";
 
 export async function middleware(req: NextRequest) {
   const env = readAuthEnv();
   const { pathname, search } = req.nextUrl;
-  const hasSession = env.authEnabled && !env.misconfigured
-    ? await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.secret)
-    : false;
+  const session =
+    env.authEnabled && !env.misconfigured
+      ? await readSessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.secret, Date.now(), env.sessionEpoch)
+      : null;
+  const hasSession = session !== null;
   const d = decideAccess({ pathname, search, hasSession, env });
 
   switch (d.action) {
-    case "allow":
-      return NextResponse.next();
+    case "allow": {
+      const res = NextResponse.next();
+      // rolling session: opening a page renews it for another year (at most once a day). Only on page loads, so a
+      // background request still in flight when you sign out can't put the cookie back
+      const pageLoad = req.method === "GET" && req.headers.get("sec-fetch-mode") === "navigate";
+      if (session && env.secret && pageLoad && sessionNeedsRenewal(session.iat))
+        res.cookies.set(
+          SESSION_COOKIE,
+          await createSessionToken(env.secret, Date.now(), { authAt: session.authAt, epoch: env.sessionEpoch }),
+          sessionCookieOptions(env.production),
+        );
+      return res;
+    }
     case "redirect":
       return NextResponse.redirect(new URL(d.to, req.url));
     case "unauthorized":

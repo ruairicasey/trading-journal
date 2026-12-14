@@ -27,6 +27,14 @@ npm run gen-secret
 - `hash-password` asks for your password twice (hidden) and prints one line: the variable name `AUTH_PASSWORD_HASH`, an equals sign, and a hash starting with `scrypt:`. Use 12+ characters, ideally a passphrase. Only the hash is stored anywhere; the password itself is never saved.
 - `gen-secret` prints random `AUTH_SECRET` and `CRON_SECRET` values.
 - Optional: to also require login locally, put `AUTH_PASSWORD_HASH` and `AUTH_SECRET` in `.env.local`.
+- Once deployed and signed in, add a passkey on each device under Settings → Sign-in. A passkey works only on the
+  address it was made on: after moving the app to a new domain, sign in with the password and add them again.
+- Forgot the password? Run `npm run hash-password` again and replace `AUTH_PASSWORD_HASH` in Vercel (then redeploy).
+- To sign every device out (a lost laptop or phone), set `AUTH_SESSION_EPOCH` in Vercel to any new value and redeploy.
+  It isn't a secret. Then check Settings → Sign-in and remove any passkey you don't recognise: passkeys aren't sessions,
+  so signing out doesn't remove them. Changing `AUTH_SECRET` also signs everyone out.
+- Adding a second passkey needs a sign-in from the last ten minutes (the first one is confirmed with a passkey you
+  already have), so a copied session cookie can't add its own.
 
 ## 2. Turso database
 
