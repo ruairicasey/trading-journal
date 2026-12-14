@@ -2,7 +2,7 @@
  * npm run debug:mcp               — the Claude connector's state in your local database
  * npm run debug:mcp -- --remote   — same, against the deployed Turso database (.env.production.local)
  *
- * READ-ONLY. Whether migration 0021's tables exist, how many clients are connected or pending, live tokens, and the
+ * READ-ONLY. Whether migration 0021's tables exist (and 0024's trade_nudges, with the nudge cut-off and counts), how many clients are connected or pending, live tokens, and the
  * write log (count, undone, newest age). Never prints a token, a hash or any journal value.
  */
 import { loadEnvConfig } from "@next/env";
@@ -36,6 +36,16 @@ async function main() {
   console.log(
     `writes: ${writes.length} (${writes.filter((w) => w.undoneAt).length} undone; trade ${writes.filter((w) => w.kind === "trade").length}, prep ${writes.filter((w) => w.kind === "prep").length})${newest ? ` · newest ${((now - newest) / 3_600_000).toFixed(1)} h ago` : ""}`,
   );
+  if (!names.includes("trade_nudges")) console.log("migration 0024 (trade_nudges): ✗ missing");
+  else {
+    const { nudgeStatus } = await import("../src/server/mcp/nudge");
+    const st = await nudgeStatus(db);
+    console.log(
+      st
+        ? `nudges: since ${new Date(st.since).toISOString().slice(0, 16)}Z · notified ${st.notified}, skipped ${st.skipped}, answered ${st.answered}`
+        : "nudges: not started (the chat's first check sets the cut-off)",
+    );
+  }
   console.log("\nRead-only. No tokens, hashes or journal values in this output.");
 }
 
