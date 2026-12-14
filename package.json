@@ -38,7 +38,8 @@
     "debug:playbook": "tsx scripts/debug-playbook.ts",
     "debug:criteria": "tsx scripts/debug-criteria.ts",
     "debug:prep": "tsx scripts/debug-prep.ts",
-    "debug:mcp": "tsx scripts/debug-mcp.ts"
+    "debug:mcp": "tsx scripts/debug-mcp.ts",
+    "debug:passkeys": "tsx scripts/debug-passkeys.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1165.0",
