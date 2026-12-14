@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { DB } from "../db/client";
 import { prepForPost, readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "./journal";
+import { nudgeQuestions, recordNudge, tradesToNudge } from "./nudge";
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -14,7 +15,11 @@ trade call get_trade, describe it briefly (pair, direction, when, entry, exit, r
 two questions at a time, and save their answers with update_trade_journal (only the fields they answered; mark_reviewed
 when done). Use the option labels get_trade returns. Never guess an answer. Read the day's prep (get_trade includes it)
 to ask whether the trade was one of its A Tier Setups. If the owner says to undo, call undo_last_write. Don't mention
-dollar amounts unless the owner asks for them.`;
+dollar amounts unless the owner asks for them.
+
+Nudges (a scheduled check in the owner's chat): call list_trades_to_nudge; for each trade it returns, tell the owner
+briefly (pair, direction, when it closed, win/loss and R; no dollar amounts); listing marks them notified. When they
+reply, get_nudge_questions gives the questions in order with their allowed answers; record_nudge skipped or answered.`;
 
 const str = { type: "string" } as const;
 const strArr = { type: "array", items: { type: "string" } } as const;
@@ -146,6 +151,47 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   {
+    name: "list_trades_to_nudge",
+    title: "Trades to nudge about",
+    description:
+      "For the scheduled journaling check: new closed trades that still need journaling and haven't been nudged about, oldest first (pair, direction, close time, win/loss/breakeven, R, what's missing), plus counts already notified or skipped. Returning a trade marks it notified (unless mark_notified is false), so the next check won't repeat it. Only trades closed since nudges started (the first call sets that, once); older trades are never included. No dollar amounts, P&L, prices, balances or account names. Changes no journal field.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 10, default: 5 },
+        mark_notified: { type: "boolean", default: true },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "get_nudge_questions",
+    title: "Journaling questions for a trade",
+    description:
+      "The questions still unanswered for one trade, in the order to ask them, each with the field to save it in (update_trade_journal), the kind of answer (one option, any number of options, yes/no or text) and the allowed options. Questions with ask_if are only asked when that holds. No dollar amounts, P&L, balances or account names; the prep setup options are the owner's own prep wording.",
+    inputSchema: {
+      type: "object",
+      properties: { trade_id: str },
+      required: ["trade_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "record_nudge",
+    title: "Record a nudge",
+    description:
+      "Record that the owner put a trade off (skipped) or answered its questions (answered); notified is set by list_trades_to_nudge. Moves forward only (notified → skipped → answered) and returns the state kept. A trade with any state is never nudged again. Only for trades from list_trades_to_nudge; touches no journal field.",
+    inputSchema: {
+      type: "object",
+      properties: { trade_id: str, state: { type: "string", enum: ["notified", "skipped", "answered"] } },
+      required: ["trade_id", "state"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: "undo_last_write",
     title: "Undo",
     description:
@@ -184,6 +230,20 @@ async function callTool(db: DB, clientId: string, name: string, a: Record<string
       return prepForPost(db, optStr(a.date));
     case "update_prep":
       return updatePrep(db, clientId, a);
+    case "list_trades_to_nudge": {
+      const limit = Math.min(10, Math.max(1, Number.isInteger(a.limit) ? (a.limit as number) : 5));
+      return tradesToNudge(db, { limit, markNotified: a.mark_notified !== false });
+    }
+    case "get_nudge_questions": {
+      const id = optStr(a.trade_id);
+      if (!id || id.length > 64) throw new ToolError("trade_id is required");
+      return nudgeQuestions(db, id);
+    }
+    case "record_nudge": {
+      const id = optStr(a.trade_id);
+      if (!id || id.length > 64) throw new ToolError("trade_id is required");
+      return recordNudge(db, id, optStr(a.state) ?? "");
+    }
     case "undo_last_write":
       return undoWrite(db, clientId, optStr(a.write_id));
     default:

@@ -17,6 +17,7 @@ import {
 } from "@/server/mcp/oauth";
 import { readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "@/server/mcp/journal";
 import { handleRpc, TOOLS } from "@/server/mcp/server";
+import { NUDGE_SINCE_KEY, nudgeQuestions, nudgeSince, recordNudge, tradesToNudge } from "@/server/mcp/nudge";
 import { decideAccess } from "@/server/auth/access";
 import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
 
@@ -341,5 +342,111 @@ describe("the MCP protocol", () => {
     expect(bad.result).toMatchObject({ isError: true, content: [{ text: "Trade not found" }] });
     expect(await handleRpc(db, "c1", { jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
     expect(await handleRpc(db, "c1", { jsonrpc: "2.0", id: 4, method: "resources/list" })).toMatchObject({ error: { code: -32601 } });
+  });
+});
+
+describe("nudges", () => {
+  let a: string;
+  let b: string;
+
+  beforeEach(async () => {
+    resetTids();
+    const db = getDb();
+    for (const t of [s.tradeNudges, s.mcpWrites, s.tradeVocab, s.tradeJournal, s.tradeFills, s.trades, s.fills, s.wallets]) await db.delete(t);
+    await db.delete(s.settings).where(eq(s.settings.key, NUDGE_SINCE_KEY));
+    const accountId = (await db.select().from(s.accounts))[0].id;
+    const [{ id: walletId }] = await db.insert(s.wallets).values({ accountId, address: DEMO_WALLET }).returning({ id: s.wallets.id });
+    await insertFills(db, walletId, [
+      ...sim("BTC").buy("0.5", 60000, 0).sell("0.5", 61000, 30).fills,
+      ...sim("ETH").buy("2", 3000, 60).sell("2", 2950, 90).fills,
+    ]);
+    await rebuildTrades(db, { walletId, accountId });
+    [a, b] = (await db.select().from(s.trades).orderBy(s.trades.entryTime)).map((t) => t.id);
+  });
+
+  /** the cut-off between the two trades' closes: a is older, b is new */
+  async function cutBetween() {
+    const db = getDb();
+    const [ta, tb] = await db.select().from(s.trades).orderBy(s.trades.entryTime);
+    const at = Math.floor((ta.exitTime! + tb.exitTime!) / 2);
+    expect(at).toBeGreaterThan(ta.exitTime!);
+    await db.insert(s.settings).values({ key: NUDGE_SINCE_KEY, value: at });
+    return at;
+  }
+
+  test("the first check sets the cut-off to now and never includes older trades", async () => {
+    const db = getDb();
+    const now = Date.now();
+    const r = await tradesToNudge(db, { limit: 5 }, now);
+    expect(r.trades).toEqual([]);
+    expect(r.nudges_since).toBe(new Date(now).toISOString());
+    await tradesToNudge(db, { limit: 5 }, now + 60_000);
+    expect(await nudgeSince(db)).toBe(now); // never moves
+    expect((await tradesToJournal(db, { limit: 10, includeAmounts: false })).remaining).toBe(2); // older ones still listed there
+  });
+
+  test("lists new trades only, with no amounts, prices or account names; a nudged trade isn't listed again", async () => {
+    const db = getDb();
+    await cutBetween();
+    const peek = await tradesToNudge(db, { limit: 5, markNotified: false });
+    expect(peek.trades.map((t) => t.trade_id)).toEqual([b]);
+    expect(await db.select().from(s.tradeNudges)).toHaveLength(0); // just looking marks nothing
+    const r = await tradesToNudge(db, { limit: 5 });
+    expect(r.trades.map((t) => t.trade_id)).toEqual([b]);
+    expect(r.trades[0]).toMatchObject({ direction: "long", result: "loss", missing: expect.arrayContaining(["trade type"]) });
+    const text = JSON.stringify(r);
+    for (const leak of ["net_pnl", "entry", "exit", "balance", "account", "3000", "2950", "Main"]) expect(text).not.toContain(leak);
+    expect((await db.query.tradeNudges.findFirst({ where: eq(s.tradeNudges.tradeId, b) }))?.state).toBe("notified"); // the list is the claim
+    expect((await recordNudge(db, b, "notified")).nudge).toBe("notified");
+    const after = await tradesToNudge(db, { limit: 5 });
+    expect(after).toMatchObject({ trades: [], waiting_notified: 1, skipped: 0 });
+    await recordNudge(db, b, "skipped");
+    expect(await tradesToNudge(db, { limit: 5 })).toMatchObject({ trades: [], waiting_notified: 0, skipped: 1 });
+    const row = (await db.query.tradeNudges.findFirst({ where: eq(s.tradeNudges.tradeId, b) }))!;
+    expect(row.notifiedAt).not.toBeNull(); // kept from the first notice
+  });
+
+  test("record_nudge refuses older trades, unknown states and before the first check; touches no journal field", async () => {
+    const db = getDb();
+    await expect(recordNudge(db, b, "notified")).rejects.toThrow(/list_trades_to_nudge/);
+    await cutBetween();
+    await expect(recordNudge(db, a, "notified")).rejects.toBeInstanceOf(ToolError);
+    await expect(recordNudge(db, b, "done")).rejects.toBeInstanceOf(ToolError);
+    await db.insert(s.tradeJournal).values({ tradeId: b, rationale: "typed in the app", grade: "B" });
+    const before = await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, b) });
+    await recordNudge(db, b, "answered");
+    expect(await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, b) })).toEqual(before);
+    // forward only: an answer is never moved back
+    expect((await recordNudge(db, b, "notified")).nudge).toBe("answered");
+    expect((await recordNudge(db, b, "skipped")).nudge).toBe("answered");
+    expect(await db.select().from(s.mcpWrites)).toHaveLength(0);
+    expect(await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) })).toBeUndefined();
+  });
+
+  test("questions come in order with their allowed answers, and shrink as they're answered", async () => {
+    const db = getDb();
+    await cutBetween();
+    const q = await nudgeQuestions(db, b);
+    expect(q.questions.map((x) => x.key)).toEqual(["trade_type", "reacting_or_predicting", "in_prep", "a_tier_criteria", "rationale"]);
+    expect(q.questions[0].options).toContain("Scalp");
+    expect(q.questions[4].ask_if).toBe("trade_type is Generational");
+    expect(JSON.stringify(q)).not.toMatch(/net_pnl|2950|3000/);
+    await updateTrade(db, "c1", b, { trade_type: "Scalp", reacting_or_predicting: "Reacting", in_prep: false, a_tier_criteria: [] }, true);
+    expect((await nudgeQuestions(db, b)).questions).toEqual([]);
+    expect((await tradesToNudge(db, { limit: 5 })).trades).toEqual([]); // journaled: nothing to nudge
+  });
+
+  test("the tools are listed and callable through the server", async () => {
+    const db = getDb();
+    await cutBetween();
+    const call = async (name: string, args: Record<string, unknown>) =>
+      (await handleRpc(db, "c1", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as {
+        result: { content: { text: string }[]; isError?: boolean };
+      };
+    const list = await call("list_trades_to_nudge", {});
+    expect(JSON.parse(list.result.content[0].text).trades).toHaveLength(1);
+    expect((await call("get_nudge_questions", { trade_id: b })).result.isError).toBeUndefined();
+    expect((await call("record_nudge", { trade_id: b, state: "notified" })).result.isError).toBeUndefined();
+    expect((await call("record_nudge", { trade_id: a, state: "notified" })).result).toMatchObject({ isError: true });
   });
 });

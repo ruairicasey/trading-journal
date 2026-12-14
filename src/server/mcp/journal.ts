@@ -71,7 +71,7 @@ export class ToolError extends Error {}
 
 const RETENTION_MS = 90 * 24 * 60 * 60_000;
 
-async function timezone(db: DB) {
+export async function timezone(db: DB) {
   const row = await db.query.settings.findFirst({ where: eq(s.settings.key, "timezone") });
   return (row?.value as string | undefined) ?? getConfig().timezone;
 }
@@ -108,13 +108,16 @@ function vocabId(items: { id: string; label: string; archived: boolean }[], v: s
 const t = s.trades;
 const j = s.tradeJournal;
 
+/** Not reviewed, or reviewed without the answers that always have one (shared with the nudge check). */
+export const needsJournal = sql`(${j.reviewedAt} is null or ${j.tradeStyle} is null or ${j.entryApproach} is null or ${j.inPrep} is null)`;
+
 /** Closed trades that need journaling (not reviewed, or missing the criteria), oldest first, since each account's start. */
 export async function tradesToJournal(db: DB, o: { limit: number; includeAmounts: boolean }) {
   const tz = await timezone(db);
   const accounts = await db.select().from(s.accounts).where(eq(s.accounts.archived, false));
   // not reviewed, or reviewed without the answers that always have one (none of the A Tier Criteria met is a valid
   // answer, so an empty list alone doesn't keep a reviewed trade in the queue)
-  const needs = sql`(${j.reviewedAt} is null or ${j.tradeStyle} is null or ${j.entryApproach} is null or ${j.inPrep} is null)`;
+  const needs = needsJournal;
   const out: Record<string, unknown>[] = [];
   let remaining = 0;
   for (const a of accounts) {
@@ -142,7 +145,7 @@ export async function tradesToJournal(db: DB, o: { limit: number; includeAmounts
   return { timezone: tz, remaining, trades: out.slice(0, o.limit) };
 }
 
-function missing(jr: typeof j.$inferSelect | null) {
+export function missing(jr: typeof j.$inferSelect | null) {
   return [
     ...(!jr?.reviewedAt ? ["review"] : []),
     ...(!jr?.reviewedAt && !jr?.aTierCriteria?.length ? ["A Tier Criteria"] : []),

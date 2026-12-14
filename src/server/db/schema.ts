@@ -857,3 +857,20 @@ export const webauthnChallenges = sqliteTable("webauthn_challenges", {
   purpose: text("purpose", { enum: ["register", "login"] }).notNull(),
   expiresAt: integer("expires_at").notNull(),
 });
+
+// ─── [U] nudges — journaling reminders sent as a reply in the owner's Claude chat (src/server/mcp/nudge.ts) ─────────
+/**
+ * One row per trade the chat's check has told the owner about. Only trades closed after the nudge cut-off (settings key
+ * `nudge_since`, set by the first check) ever get a row. Kept apart from trade_journal so a nudge never touches what the
+ * owner typed.
+ */
+export const NUDGE_STATES = ["notified", "skipped", "answered"] as const;
+export type NudgeState = (typeof NUDGE_STATES)[number];
+export const tradeNudges = sqliteTable("trade_nudges", {
+  tradeId: text("trade_id")
+    .primaryKey()
+    .references(() => trades.id, { onDelete: "cascade" }),
+  state: text("state", { enum: NUDGE_STATES }).notNull(),
+  notifiedAt: integer("notified_at"),
+  updatedAt: integer("updated_at").notNull(),
+});

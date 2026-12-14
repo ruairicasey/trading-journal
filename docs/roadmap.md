@@ -171,10 +171,12 @@ stop distance checks, anything for on-chain trades.
    only the fields answered, with the forms' diff-only saving; every write logged and undoable. Owner-only
    authentication; nothing sensitive in the repo, logs or error messages. **Built** (docs/claude-connector.md):
    `/api/mcp`, OAuth 2.1 with PKCE behind the journal login, six tools, a write log with undo, Settings → Claude.
-   Off until MCP_ENABLED=true. **Nudge (proposal awaiting approval; nothing built):** the journal sends nothing. A
-   scheduled task in the Claude app polls the connector about hourly and notifies the owner when trades are waiting. It
-   needs a cheap read-only tool for the waiting trades, the ordered questions with their options, and new fields to
-   record that a trade was notified about or skipped. Never dollar amounts, P&L, balances or account names.
+   Off until MCP_ENABLED=true. **Nudge built:** the journal sends nothing. A scheduled wake-up of the
+   owner's Claude chat runs a check and Claude replies there (a routine's own push never reached the phone in testing).
+   Tools `list_trades_to_nudge`, `get_nudge_questions`, `record_nudge`; migration 0024 `trade_nudges` (notified,
+   skipped, answered), apart from the journal. Only trades closed after the first check's cut-off; older ones never.
+   Never dollar amounts, P&L, balances or account names; the list has no prices, and the setup options are the owner's
+   own prep wording.
 
 8. ~~Structured prep for drafting posts outside the journal~~ **done**: a skill in the Claude app reads a finished prep
    through the connector and drafts posts, which the owner publishes by hand. The journal never posts anywhere and stores

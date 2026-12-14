@@ -5,6 +5,7 @@ import { getDb } from "@/server/db/client";
 import { getSetting } from "@/server/db/queries/settings";
 import * as s from "@/server/db/schema";
 import { mcpEnabled } from "@/server/mcp/oauth";
+import { nudgeStatus } from "@/server/mcp/nudge";
 import { headers } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -46,10 +47,11 @@ export default async function ClaudeSettingsPage() {
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
-  const [clients, writes, tz] = await Promise.all([
+  const [clients, writes, tz, nudges] = await Promise.all([
     db.select().from(s.oauthClients).where(isNull(s.oauthClients.revokedAt)).orderBy(desc(s.oauthClients.createdAt)),
     db.select().from(s.mcpWrites).orderBy(desc(s.mcpWrites.at)).limit(30),
     getSetting("timezone", getConfig().timezone),
+    nudgeStatus(db),
   ]);
   const tradeIds = writes.filter((w) => w.kind === "trade").map((w) => w.target);
   const pairs = new Map(
@@ -62,6 +64,7 @@ export default async function ClaudeSettingsPage() {
       enabled={mcpEnabled()}
       url={host ? `${proto}://${host}/api/mcp` : "/api/mcp"}
       tz={tz}
+      nudges={nudges}
       clients={clients
         .filter((c) => c.approvedAt)
         .map((c) => ({ id: c.id, name: c.name, approvedAt: c.approvedAt!, lastUsedAt: c.lastUsedAt }))}

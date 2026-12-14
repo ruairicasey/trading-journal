@@ -169,6 +169,13 @@
       "when": 1797214537185,
       "tag": "0023_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797229258246,
+      "tag": "0024_trade_nudges",
+      "breakpoints": true
     }
   ]
 }

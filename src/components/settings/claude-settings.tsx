@@ -13,9 +13,10 @@ type Props = {
   tz: string;
   clients: { id: string; name: string; approvedAt: number; lastUsedAt: number | null }[];
   writes: { id: string; at: number; what: string; href: string; fields: string[]; undone: boolean }[];
+  nudges: { since: number; notified: number; skipped: number; answered: number } | null;
 };
 
-export function ClaudeSettings({ enabled, url, tz, clients, writes }: Props) {
+export function ClaudeSettings({ enabled, url, tz, clients, writes, nudges }: Props) {
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState<string | null>(null);
   return (
@@ -86,6 +87,22 @@ export function ClaudeSettings({ enabled, url, tz, clients, writes }: Props) {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2" data-testid="nudges">
+        <h2 className="text-17 font-semibold">Journaling nudges</h2>
+        <p className="text-ink-2 text-sm">
+          A scheduled check in your Claude chat tells you about new trades that need journaling. Only trades closed
+          after the first check are included; older ones are never nudged.
+        </p>
+        {nudges ? (
+          <p className="text-sm">
+            Since {fmtDateTime(nudges.since, tz)}: {nudges.notified} told about, {nudges.skipped} skipped,{" "}
+            {nudges.answered} answered.
+          </p>
+        ) : (
+          <p className="text-muted-foreground text-sm">Not started: the first check from your chat starts them.</p>
         )}
       </section>
 

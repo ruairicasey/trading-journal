@@ -26,6 +26,25 @@ made (with Undo).
 | `get_prep` / `update_prep` | Reads or writes a day's prep: A Tier Setups as rows (add, change, remove), sections (append by default, or replace), status, alerts tick, copy the previous day. |
 | `get_prep_for_post` | Read-only: a day's prep in structured form for drafting a post. Setups in order with any open trade linked to them (entry, target, stop, relative size, where the rest would be added). No $ sizes, P&L, balances, leverage or account names; your own text comes back as typed. |
 | `undo_last_write` | Undoes the latest write (or a given one). Fields changed again since are left alone. |
+| `list_trades_to_nudge` | Cheap: new closed trades that need journaling and haven't been nudged about, with counts notified and skipped. Returning a trade marks it notified (`mark_notified: false` to just look). The first call stores the cut-off (`nudge_since`); only trades closed after it are ever included. Pair, direction, close time, win/loss/breakeven, R and what's missing; no $ amounts, prices, balances or account names. |
+| `get_nudge_questions` | Read-only: one trade's unanswered questions in order (trade type, reacting or predicting, in the prep, which setup, A Tier Criteria, the Generational thesis), each with its field, kind of answer and allowed options. The setup options are your own prep wording, so they can include a level. |
+| `record_nudge` | Marks a trade skipped or answered, forward only (table `trade_nudges`, apart from the journal), so it isn't nudged twice. Only for trades since the cut-off. |
+
+## Nudges
+
+The journal sends nothing. A scheduled wake-up of the owner's own Claude chat runs a check, and Claude replies in that
+chat (which reaches the phone as "Claude responded"; a routine's own push didn't arrive in testing). Suggested check:
+
+> Call list_trades_to_nudge. If it returns no trades, reply with nothing more than "No new trades." Otherwise, for each
+> trade, say in one line: pair, direction, when it closed, win/loss and R (listing marks them notified). Ask
+> whether to journal them now. When I say yes, call get_nudge_questions for each and ask the questions in order, one or
+> two at a time, using only the allowed answers; save with update_trade_journal; when all are answered, mark_reviewed
+> and record_nudge answered. If I say later or skip, record_nudge skipped. No dollar amounts.
+
+Every check ends in a reply, and every reply notifies, even "No new trades." So pick a check time or two a day rather
+than hourly.
+
+Settings → Claude shows when nudges started and how many were told about, skipped and answered.
 
 ## Safety
 
