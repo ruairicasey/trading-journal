@@ -16,6 +16,7 @@ import { getConfig } from "../config";
 import {
   A_TIER_CRITERIA,
   A_TIER_LABEL,
+  type ATierCriterion,
   autoTwoR,
   cleanKeys,
   ENTRY_APPROACH_LABEL,
@@ -183,7 +184,8 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
   const tr = await db.query.trades.findFirst({ where: and(eq(t.id, tradeId), isNull(t.deletedAt)) });
   if (!tr) throw new ToolError("Trade not found");
   const jr = (await db.query.tradeJournal.findFirst({ where: eq(j.tradeId, tradeId) })) ?? null;
-  const [emotions, exits, mistakes, links, firstFill, since] = await Promise.all([
+  const [traders, emotions, exits, mistakes, links, firstFill, since] = await Promise.all([
+    vocab(db, "trader"),
     vocab(db, "emotion"),
     vocab(db, "exit_reason"),
     vocab(db, "mistake"),
@@ -209,6 +211,8 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
     ...summary(tr, jr, tz, includeAmounts),
     journal: {
       a_tier_criteria: crit.map((k) => A_TIER_LABEL[k]),
+      // Trader Confluence's traders ([] with the criterion ticked = not recorded)
+      traders: (jr?.traderIds ?? []).map((id) => label(traders, id)).filter(Boolean),
       setup_tier: SETUP_TIER_LABEL[setupTier(crit.length, tr.entryTime, since)],
       trade_type: jr?.tradeStyle ? TRADE_STYLE_LABEL[jr.tradeStyle] : null,
       reacting_or_predicting: jr?.entryApproach ? ENTRY_APPROACH_LABEL[jr.entryApproach] : null,
@@ -244,6 +248,7 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
       : null,
     options: {
       a_tier_criteria: A_TIER_CRITERIA.map((k) => A_TIER_LABEL[k]),
+      traders: traders.filter((e) => !e.archived).map((e) => e.label),
       trade_type: TRADE_STYLES.map((k) => TRADE_STYLE_LABEL[k]),
       reacting_or_predicting: ENTRY_APPROACHES.map((k) => ENTRY_APPROACH_LABEL[k]),
       rules_broken: RULE_BREAKS.map((k) => RULE_BREAK_LABEL[k]),
@@ -261,6 +266,7 @@ const text = z.string().max(20_000).nullable();
 export const TradePatch = z
   .object({
     a_tier_criteria: z.array(z.string().max(100)).max(6),
+    traders: z.array(z.string().max(100)).max(50),
     trade_type: z.string().max(50).nullable(),
     reacting_or_predicting: z.string().max(50).nullable(),
     in_prep: z.boolean().nullable(),
@@ -284,6 +290,7 @@ export type TradePatchInput = z.infer<typeof TradePatch>;
 /** stored journal columns the connector can write (mistakes live in trade_vocab) */
 type Col =
   | "aTierCriteria"
+  | "traderIds"
   | "tradeStyle"
   | "entryApproach"
   | "inPrep"
@@ -313,6 +320,11 @@ async function resolve(db: DB, p: TradePatchInput, daySetups: SetupOption[]): Pr
     return { prepSetup: hit?.label ?? (label || null), prepSetupId: hit?.id ?? null };
   };
   if (p.a_tier_criteria) v.aTierCriteria = cleanKeys(A_TIER_CRITERIA, p.a_tier_criteria.map((x) => pick(A_TIER_LABEL, x, "A Tier criterion")));
+  if (p.traders) {
+    const items = await vocab(db, "trader");
+    const ids = new Set(p.traders.map((x) => vocabId(items, x, "trader")));
+    v.traderIds = items.filter((i) => ids.has(i.id)).map((i) => i.id); // in the list's order
+  }
   if (p.trade_type !== undefined) v.tradeStyle = p.trade_type === null ? null : pick(TRADE_STYLE_LABEL, p.trade_type, "trade type");
   if (p.reacting_or_predicting !== undefined)
     v.entryApproach = p.reacting_or_predicting === null ? null : pick(ENTRY_APPROACH_LABEL, p.reacting_or_predicting, "reacting or predicting");
@@ -358,6 +370,7 @@ async function currentValues(db: DB, tradeId: string, keys: (Col | "mistakes")[]
         .map((r) => r.id)
         .sort();
     else if (k === "aTierCriteria") cur[k] = cleanKeys(A_TIER_CRITERIA, jr?.aTierCriteria);
+    else if (k === "traderIds") cur[k] = jr?.traderIds ?? [];
     else if (k === "rulesBroken") cur[k] = cleanKeys(RULE_BREAKS, jr?.rulesBroken);
     else cur[k] = jr?.[k] ?? null;
   }
@@ -367,6 +380,9 @@ async function currentValues(db: DB, tradeId: string, keys: (Col | "mistakes")[]
 /** "In the prep" is one answer in three columns: logged and undone together, or not at all. */
 const PREP_ANSWER = ["inPrep", "prepSetup", "prepSetupId"] as const;
 const isPrepAnswer = (k: string) => (PREP_ANSWER as readonly string[]).includes(k);
+/** Trader Confluence and its traders are one answer too (a trader picked ticks the criterion) */
+const TRADER_ANSWER = ["aTierCriteria", "traderIds"] as const;
+const isTraderAnswer = (k: string) => (TRADER_ANSWER as readonly string[]).includes(k);
 
 /** Write values (already resolved) diff-only, in one transaction. Returns what changed. */
 async function writeTrade(db: DB, tradeId: string, accountId: string, given: Values, now: number) {
@@ -376,7 +392,11 @@ async function writeTrade(db: DB, tradeId: string, accountId: string, given: Val
   const { exists, cur } = await currentValues(db, tradeId, Object.keys(next) as (Col | "mistakes")[]);
   const changed = (Object.keys(next) as (Col | "mistakes")[]).filter((k) => !same(cur[k], next[k]));
   if (!changed.length) return { changed, before: {}, after: {}, created: false };
-  const logged = [...new Set([...changed, ...(changed.some(isPrepAnswer) ? PREP_ANSWER : [])])];
+  const logged = [
+    ...new Set([...changed, ...(changed.some(isPrepAnswer) ? PREP_ANSWER : []), ...(changed.some(isTraderAnswer) ? TRADER_ANSWER : [])]),
+  ];
+  if (logged.some(isTraderAnswer)) Object.assign(cur, (await currentValues(db, tradeId, [...TRADER_ANSWER])).cur);
+  for (const k of TRADER_ANSWER) if (logged.includes(k) && next[k] === undefined) next[k] = cur[k];
   const before = Object.fromEntries(logged.map((k) => [k, cur[k] ?? null]));
   const after = Object.fromEntries(logged.map((k) => [k, next[k] ?? null]));
   const cols = Object.fromEntries(changed.filter((k) => k !== "mistakes").map((k) => [k, next[k] ?? null])) as Partial<typeof j.$inferInsert>;
@@ -431,6 +451,16 @@ export async function updateTrade(
     daySetups = setupOptions(await getSetups(db, day), entry?.aTierSetups);
   }
   const next = await resolve(db, p.data, daySetups);
+  // Trader Confluence: any trader ticks the criterion; the criterion taken off clears the traders
+  if (next.aTierCriteria !== undefined || next.traderIds !== undefined) {
+    const { cur } = await currentValues(db, tradeId, ["aTierCriteria", "traderIds"]);
+    const crit = (next.aTierCriteria ?? cur.aTierCriteria) as ATierCriterion[];
+    const traders = (next.traderIds ?? cur.traderIds) as string[];
+    if (traders.length && !crit.includes("trader")) {
+      if (next.aTierCriteria !== undefined && next.traderIds === undefined) next.traderIds = [];
+      else next.aTierCriteria = cleanKeys(A_TIER_CRITERIA, [...crit, "trader"]);
+    }
+  }
   if (markReviewed) {
     const jr = await db.query.tradeJournal.findFirst({ where: eq(j.tradeId, tradeId) });
     if (!jr?.reviewedAt) next.reviewedAt = now;
@@ -444,6 +474,7 @@ export async function updateTrade(
 
 const FIELD_NAME: Record<string, string> = {
   aTierCriteria: "a_tier_criteria",
+  traderIds: "traders",
   tradeStyle: "trade_type",
   entryApproach: "reacting_or_predicting",
   inPrep: "in_prep",
@@ -762,8 +793,9 @@ export async function undoWrite(
     const { cur } = await currentValues(db, w.target, keys);
     const back: Values = {};
     const prepChanged = keys.some((k) => isPrepAnswer(k) && !same(cur[k], w.after[k]));
+    const tradersChanged = keys.some((k) => isTraderAnswer(k) && !same(cur[k], w.after[k]));
     for (const k of keys) {
-      if (same(cur[k], w.after[k]) && !(prepChanged && isPrepAnswer(k))) {
+      if (same(cur[k], w.after[k]) && !(prepChanged && isPrepAnswer(k)) && !(tradersChanged && isTraderAnswer(k))) {
         back[k] = w.before[k];
         restored.push(fieldName(k));
       } else skipped.push(fieldName(k));

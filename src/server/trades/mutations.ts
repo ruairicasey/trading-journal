@@ -64,6 +64,7 @@ export async function duplicateAsPlanned(db: DB, accountId: string, id: string):
       tradeType: "planned",
       // your system's setup fields (not the rules, which are judged per trade)
       aTierCriteria: journal?.aTierCriteria ?? [],
+      traderIds: journal?.traderIds ?? [],
       tradeStyle: journal?.tradeStyle ?? null,
       entryApproach: journal?.entryApproach ?? null,
     });

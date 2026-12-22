@@ -210,5 +210,24 @@ stop distance checks, anything for on-chain trades.
   your OK before attaching. Only TradingView snapshots and the journal's own screenshot links; every attach or remove is
   logged and undoable (Settings → Claude).
 
-- **Idea (not planned yet): link copies of the same trade.** A trade taken on Main and copied on FTMO is two records
-  today, so each needs its own review. Linking the copies would let one review fill both.
+## Journalling process backlog
+
+Status: **built**, **partly built** (what exists today in brackets), **in progress**, **queued** (asked for, next up)
+or **to do** (not started).
+
+| # | Feature | What it is | Status |
+|---|---|---|---|
+| 1 | Entry plan at entry | Stop, target, invalidation, add levels and early-exit conditions captured when the trade opens, by voice or chat through Claude, so the review compares against the plan. | to do |
+| 2 | Stop and target prompt | Ask for the stop and target at entry when a synced trade has none (FTMO cTrader trades sync without a stop). | to do (the nudge asks after the close) |
+| 3 | Entry and exit screenshots | Chart captured at entry and at exit through Claude in Chrome, kept pending until you approve it in chat. | in progress (screenshot tools built; automatic capture next) |
+| 4 | Trade management log | A one-line note with the reason for each stop move, add or partial. | partly built (stop moves with a note; adds and partials not yet) |
+| 5 | Decision vs outcome grade | Grade the decision separately from the result, or "would I take this exact trade again?" yes/no. | to do (one grade today) |
+| 6 | Exit quality | Automatic max favourable and adverse excursion in R, and where price went 24–72 h after the exit, to see whether invalidation exits help or cost. | to do (max R reached is typed by hand) |
+| 7 | Missed trade log | Prep setups that triggered but weren't taken, with their hypothetical result. | to do |
+| 8 | Prep hit rate and criteria stats | How many A Tier setups triggered, were taken and how they did; results by criteria combination (e.g. A+ with vs without HVBs). | partly built (results by setup tier and by criterion; no prep hit rate or combinations) |
+| 9 | Legacy trades | Mark trades from before the current system as legacy so they're out of the stats; journal from the current rules' start. | partly built ("Journal starts on" leaves older trades out of every default view) |
+| 10 | A+ playbook library | The playbook's A+ trades with their screenshots, as examples. | partly built (playbook of strategies and rules; no example library) |
+| 11 | Weekly "one change" | Pick one change in the weekly review and track it over the next ~20 trades. | to do |
+| 12 | Linked Main / FTMO copies | Link the copies of the same trade so one review covers both. | to do |
+| 13 | Trader Confluence traders | Pick which traders (XO, Morin, Hedgedhog, C2M; editable) under Trader Confluence. | in progress |
+| 14 | Review video | A review-video link (unlisted YouTube or Google Drive, embedded where possible) on each trade and on the weekly reflection, plus a connector tool that fills journal fields from its transcript after you confirm. | queued |

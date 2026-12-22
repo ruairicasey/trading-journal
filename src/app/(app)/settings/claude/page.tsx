@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 const FIELD: Record<string, string> = {
   aTierCriteria: "A Tier Criteria",
+  traderIds: "traders",
   tradeStyle: "trade type",
   entryApproach: "reacting or predicting",
   inPrep: "in the prep",

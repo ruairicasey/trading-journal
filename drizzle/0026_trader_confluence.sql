@@ -1,0 +1,6 @@
+ALTER TABLE `trade_journal` ADD `trader_ids` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
+-- the Traders list (Settings → Journal lists), only where there isn't one yet; a new database gets it from the seed
+INSERT INTO `vocab_items` (`id`, `kind`, `label`, `sort`, `created_at`) SELECT 'trader-xo', 'trader', 'XO', 0, 1798000000000 WHERE NOT EXISTS (SELECT 1 FROM `vocab_items` WHERE `kind` = 'trader');--> statement-breakpoint
+INSERT INTO `vocab_items` (`id`, `kind`, `label`, `sort`, `created_at`) SELECT 'trader-morin', 'trader', 'Morin', 1, 1798000000000 WHERE NOT EXISTS (SELECT 1 FROM `vocab_items` WHERE `kind` = 'trader' AND `id` <> 'trader-xo');--> statement-breakpoint
+INSERT INTO `vocab_items` (`id`, `kind`, `label`, `sort`, `created_at`) SELECT 'trader-hedgedhog', 'trader', 'Hedgedhog', 2, 1798000000000 WHERE NOT EXISTS (SELECT 1 FROM `vocab_items` WHERE `kind` = 'trader' AND `id` NOT IN ('trader-xo', 'trader-morin'));--> statement-breakpoint
+INSERT INTO `vocab_items` (`id`, `kind`, `label`, `sort`, `created_at`) SELECT 'trader-c2m', 'trader', 'C2M', 3, 1798000000000 WHERE NOT EXISTS (SELECT 1 FROM `vocab_items` WHERE `kind` = 'trader' AND `id` NOT IN ('trader-xo', 'trader-morin', 'trader-hedgedhog'));

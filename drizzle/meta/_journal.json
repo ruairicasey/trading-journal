@@ -176,6 +176,20 @@
       "when": 1797229258246,
       "tag": "0024_trade_nudges",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797908681469,
+      "tag": "0025_screenshot_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797908806595,
+      "tag": "0026_trader_confluence",
+      "breakpoints": true
     }
   ]
 }

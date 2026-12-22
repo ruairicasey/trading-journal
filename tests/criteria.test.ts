@@ -136,6 +136,7 @@ describe("criteria on trades", () => {
     inPrep: null,
     prepSetup: null,
     prepSetupId: null,
+    traderIds: [],
   };
 
   /** two closed BTC longs: the first opened with a maker (limit) fill, the second with a taker (market) fill */

@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
 import { RulesCheckSchema } from "../../lib/rules-check";
-import { SystemFieldsSchema, systemChanges, systemFieldsOf } from "./journal";
+import { knownTraders, SystemFieldsSchema, systemChanges, systemFieldsOf } from "./journal";
 import { markCriteriaStarted } from "../db/queries/trades";
 
 const id = z.string().min(1).max(64);
@@ -107,6 +107,8 @@ export async function saveTradeReview(
   }
   // system fields: each one you changed in the flow (a missing base means an older page: change nothing)
   if (n.system && b.system) Object.assign(set, systemChanges(n.system, b.system, systemFieldsOf(existing)));
+  if (Array.isArray((set as { traderIds?: unknown }).traderIds))
+    (set as { traderIds: string[] }).traderIds = await knownTraders(db, (set as { traderIds: string[] }).traderIds);
   const mistakesChanged = !same(mistakes, sortedSet(b.mistakes));
 
   const reviewedAt = existing?.reviewedAt ?? now;

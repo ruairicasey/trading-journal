@@ -576,6 +576,9 @@ export const tradeJournal = sqliteTable("trade_journal", {
   // Your system's criteria (src/lib/criteria.ts), stored by key. The yes/no answers are yours only: null = not answered,
   // and the form then shows the auto value (2R from entry/stop/target, stop set from the stop loss).
   aTierCriteria: text("a_tier_criteria", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** Trader Confluence: which traders (vocab_items kind "trader" ids). Any one also ticks the "trader" criterion; the
+   *  criterion ticked with none picked = traders unknown (older trades). */
+  traderIds: text("trader_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
   /** "Trade type": scalp / MTF / HTF swing / generational (tradeType above is planned vs reactive) */
   tradeStyle: text("trade_style", { enum: TRADE_STYLES }),
   entryApproach: text("entry_approach", { enum: ENTRY_APPROACHES }),
@@ -874,3 +877,34 @@ export const tradeNudges = sqliteTable("trade_nudges", {
   notifiedAt: integer("notified_at"),
   updatedAt: integer("updated_at").notNull(),
 });
+
+// ─── [U] capture jobs — entry and exit chart screenshots taken by Claude in Chrome (src/server/mcp/captures.ts) ────
+/**
+ * One job per trade and kind (entry when it opens, exit when it closes), only for trades past the cut-off (settings
+ * `capture_since`, set by the first check) unless queued by hand. A capture is stored as PENDING (its file under
+ * screenshots/pending/…) and only becomes one of the trade's Screenshots when the owner approves it; a rejected one's
+ * file is deleted. Kept apart from `screenshots`, so a pending image never shows on the trade.
+ */
+export const CAPTURE_KINDS = ["entry", "exit"] as const;
+export const CAPTURE_STATES = ["queued", "pending", "approved", "rejected", "failed"] as const;
+export type CaptureState = (typeof CAPTURE_STATES)[number];
+export const screenshotJobs = sqliteTable(
+  "screenshot_jobs",
+  {
+    id: id(),
+    tradeId: text("trade_id")
+      .notNull()
+      .references(() => trades.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: CAPTURE_KINDS }).notNull(),
+    state: text("state", { enum: CAPTURE_STATES }).notNull(),
+    storageKey: text("storage_key"),
+    sourceUrl: text("source_url"),
+    /** the screenshot it became once approved */
+    screenshotId: text("screenshot_id"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("screenshot_jobs_trade_kind").on(t.tradeId, t.kind), index("screenshot_jobs_state_idx").on(t.state)],
+);

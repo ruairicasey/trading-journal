@@ -147,6 +147,7 @@ export function CriteriaFields({
   entryTime,
   since,
   thesisMissing,
+  traders = [],
 }: {
   value: SystemFields;
   onChange: Change;
@@ -156,6 +157,8 @@ export function CriteriaFields({
   since: number | null;
   /** Generational with no written thesis: where to write it */
   thesisMissing?: { where: React.ReactNode } | null;
+  /** the Traders list (Settings → Journal lists), for Trader Confluence */
+  traders?: { id: string; label: string; archived?: boolean }[];
 }) {
   const shownOrder = v.orderType ?? detectedOrderType;
   const tier = setupTier(v.aTierCriteria.length, entryTime, since);
@@ -176,8 +179,44 @@ export function CriteriaFields({
           list={A_TIER_CRITERIA}
           labels={A_TIER_LABEL}
           value={v.aTierCriteria}
-          onChange={(aTierCriteria) => onChange({ aTierCriteria })}
+          onChange={(aTierCriteria) =>
+            // taking Trader Confluence off clears the traders
+            onChange(aTierCriteria.includes("trader") ? { aTierCriteria } : { aTierCriteria, traderIds: [] })
+          }
         />
+        {traders.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Traders" data-testid="traders">
+            <span className="text-muted-foreground text-xs">Trader Confluence:</span>
+            {traders.map((tr) => {
+              const on = v.traderIds.includes(tr.id);
+              return (
+                <button
+                  key={tr.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    const traderIds = on ? v.traderIds.filter((x) => x !== tr.id) : [...v.traderIds, tr.id];
+                    // picking a trader ticks Trader Confluence
+                    onChange(
+                      traderIds.length && !v.aTierCriteria.includes("trader")
+                        ? { traderIds, aTierCriteria: A_TIER_CRITERIA.filter((k) => k === "trader" || v.aTierCriteria.includes(k)) }
+                        : { traderIds },
+                    );
+                  }}
+                  className={cn(
+                    "min-h-8 rounded-md border px-2.5 py-1 text-xs transition-colors",
+                    on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tr.label}
+                </button>
+              );
+            })}
+            {v.aTierCriteria.includes("trader") && v.traderIds.length === 0 && (
+              <span className="text-muted-foreground text-xs">traders not recorded</span>
+            )}
+          </div>
+        )}
       </Field>
       <Field label="Trade type">
         <ChipSelect

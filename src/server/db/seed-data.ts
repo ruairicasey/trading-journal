@@ -205,6 +205,8 @@ export const SEED_VOCAB: Record<VocabKind, SeedList> = {
     },
   ],
 
+  trader: [{ items: ["XO", "Morin", "Hedgedhog", "C2M"] }],
+
   emotion: [
     {
       items: ["Confident", "Neutral", "Calm", "Anxious", "FOMO", "Revenge", "Greedy", "Fearful", "Frustrated", "Euphoric"],
@@ -221,6 +223,7 @@ export const VOCAB_KIND_LABELS: Record<VocabKind, string> = {
   exit_reason: "Exit reasons",
   mistake: "Mistakes",
   emotion: "Emotions",
+  trader: "Traders",
 };
 
 /** Sessions are defined in UTC hours (end exclusive, may wrap past midnight). Editable in Settings. */

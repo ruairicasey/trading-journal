@@ -85,6 +85,10 @@ export const TOOLS = [
           type: "object",
           properties: {
             a_tier_criteria: { ...strArr, description: "the A Tier Criteria met (replaces the list)" },
+            traders: {
+              ...strArr,
+              description: "Trader Confluence: which traders (replaces the list; any trader also ticks the Trader Confluence criterion)",
+            },
             trade_type: nullable(str),
             reacting_or_predicting: nullable(str),
             in_prep: nullable({ type: "boolean" }),

@@ -43,6 +43,8 @@ export const SystemFieldsSchema = z.object({
   prepSetup: z.string().trim().max(500).nullable().default(null),
   /** the prep_setups row picked (null = a line of the older text, or none) */
   prepSetupId: id.nullable().default(null),
+  /** Trader Confluence: which traders (Traders list ids); absent from an older page = what's stored stays */
+  traderIds: z.array(id).max(50).default([]),
 });
 export type SystemFields = z.infer<typeof SystemFieldsSchema>;
 
@@ -124,6 +126,7 @@ export function systemFieldsOf(j: Partial<typeof s.tradeJournal.$inferSelect> | 
     inPrep: j?.inPrep ?? null,
     prepSetup: j?.inPrep ? (j?.prepSetup ?? null) : null,
     prepSetupId: j?.inPrep ? (j?.prepSetupId ?? null) : null,
+    traderIds: [...new Set(j?.traderIds ?? [])],
   };
 }
 
@@ -148,6 +151,17 @@ export function systemChanges(next: SystemFields, base: SystemFields, stored: Sy
   }
   // the setup picked is one answer in two columns (its row and its wording): written together
   if (n.prepSetup !== b.prepSetup || n.prepSetupId !== b.prepSetupId) Object.assign(out, { prepSetup: n.prepSetup, prepSetupId: n.prepSetupId });
+  if (JSON.stringify(n.traderIds) !== JSON.stringify(b.traderIds)) {
+    const removed = new Set(b.traderIds.filter((x) => !n.traderIds.includes(x)));
+    out.traderIds = [...new Set([...stored.traderIds.filter((x) => !removed.has(x)), ...n.traderIds.filter((x) => !b.traderIds.includes(x))])];
+  }
+  // picking a trader IS Trader Confluence; taking the criterion off clears the traders
+  const crit = out.aTierCriteria ?? stored.aTierCriteria;
+  const traders = out.traderIds ?? stored.traderIds;
+  if (traders.length && !crit.includes("trader")) {
+    if (b.aTierCriteria.includes("trader") && !n.aTierCriteria.includes("trader")) out.traderIds = [];
+    else out.aTierCriteria = cleanKeys(A_TIER_CRITERIA, [...crit, "trader"]);
+  }
   return out;
 }
 
@@ -160,7 +174,27 @@ export function systemSet(v: SystemFields) {
     // a setup line only goes with "in the prep"
     prepSetup: v.inPrep ? v.prepSetup || null : null,
     prepSetupId: v.inPrep ? (v.prepSetupId ?? null) : null,
+    traderIds: [...new Set(v.traderIds ?? [])],
   };
+}
+
+/** Keeps only ids on the Traders list (a stale or made-up id is dropped, never stored). */
+export async function knownTraders(db: Pick<DB, "select">, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await db
+    .select({ id: s.vocabItems.id })
+    .from(s.vocabItems)
+    .where(and(eq(s.vocabItems.kind, "trader"), inArray(s.vocabItems.id, ids)));
+  const ok = new Set(rows.map((r) => r.id));
+  return ids.filter((x) => ok.has(x));
+}
+
+/** Picking a trader ticks Trader Confluence; without the criterion there are no traders. */
+export function traderRule(v: Pick<SystemFields, "aTierCriteria" | "traderIds">) {
+  const ids = [...new Set(v.traderIds ?? [])];
+  const crit = cleanKeys(A_TIER_CRITERIA, v.aTierCriteria);
+  if (ids.length && !crit.includes("trader")) return { traderIds: ids, aTierCriteria: cleanKeys(A_TIER_CRITERIA, [...crit, "trader"]) };
+  return { traderIds: crit.includes("trader") ? ids : [], aTierCriteria: crit };
 }
 
 /**
@@ -259,7 +293,7 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
         archived: s.vocabItems.archived,
       })
       .from(s.vocabItems)
-      .where(inArray(s.vocabItems.kind, ["confluence", "sl_reason", "tp_reason", "mistake", "emotion", "exit_reason"]))
+      .where(inArray(s.vocabItems.kind, ["confluence", "sl_reason", "tp_reason", "mistake", "emotion", "exit_reason", "trader"]))
       .orderBy(asc(s.vocabItems.sort), asc(s.vocabItems.label)),
     db
       .select({ id: s.vocabCategories.id, kind: s.vocabCategories.kind, name: s.vocabCategories.name, archived: s.vocabCategories.archived })
@@ -292,6 +326,7 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
   ]);
   const used = new Set(vocab.map((v) => v.itemId));
   for (const k of ["emotionBeforeId", "emotionAfterId", "exitReasonId"] as const) if (journal?.[k]) used.add(journal[k]!);
+  for (const x of journal?.traderIds ?? []) used.add(x);
   const vocabByKind = (kind: s.VocabKind) => allVocab.filter((v) => v.kind === kind && (!v.archived || used.has(v.id)));
   return {
     vocab: {
@@ -301,6 +336,7 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
       mistake: vocabByKind("mistake"),
       emotion: vocabByKind("emotion"),
       exit_reason: vocabByKind("exit_reason"),
+      trader: vocabByKind("trader"),
     },
     categories: categories.filter((c) => !c.archived),
     selected: {
@@ -513,7 +549,7 @@ export async function saveTradeBasic(
       ...(input.system
         ? base.system
           ? systemChanges(input.system, base.system, systemFieldsOf(existingJournal))
-          : systemSet(input.system)
+          : { ...systemSet(input.system), ...traderRule(input.system) }
         : {}),
       ...(input.analysis
         ? {
@@ -553,6 +589,7 @@ export async function saveTradeBasic(
     };
     // with a base, only what you changed on the page is written (a field equal to what the page loaded is left as stored)
     const js = journalSet as Record<string, unknown>;
+    if (Array.isArray(js.traderIds)) js.traderIds = await knownTraders(tx, js.traderIds as string[]);
     if (input.analysis && base.analysis) {
       for (const k of ANALYSIS_COLS) if (same(input.analysis[k], base.analysis[k])) delete js[k];
     }

@@ -403,6 +403,7 @@ export function BasicTab({
           value={draft.system}
           onChange={onSystem}
           detectedOrderType={data.detectedOrderType}
+          traders={data.vocab.trader}
           entryTime={m?.entryTime ?? t.entryTime}
           since={data.criteriaSince}
           thesisMissing={
