@@ -579,6 +579,13 @@ export const tradeJournal = sqliteTable("trade_journal", {
   /** Trader Confluence: which traders (vocab_items kind "trader" ids). Any one also ticks the "trader" criterion; the
    *  criterion ticked with none picked = traders unknown (older trades). */
   traderIds: text("trader_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** what triggered the entry (vocab_items kind "entry_trigger"); not a criterion, so not in the setup tier */
+  entryTriggerId: text("entry_trigger_id"),
+  /** "Trade style" on screen: mean reversion or momentum (vocab_items kind "setup_style"; the column trade_style is the
+   *  older "Trade type"). Informational, not in the setup tier. */
+  setupStyleId: text("setup_style_id"),
+  /** the Fibonacci level traded, if any (vocab_items kind "fib_level"); informational, not in the setup tier */
+  fibLevelId: text("fib_level_id"),
   /** "Trade type": scalp / MTF / HTF swing / generational (tradeType above is planned vs reactive) */
   tradeStyle: text("trade_style", { enum: TRADE_STYLES }),
   entryApproach: text("entry_approach", { enum: ENTRY_APPROACHES }),

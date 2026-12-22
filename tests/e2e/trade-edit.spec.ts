@@ -35,7 +35,7 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
     await saved(page);
 
     // a setup field persists too (the A Tier Criteria replaced the old pre-trade checklist)
-    const chip = page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "HVBs" });
+    const chip = page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "1H+ HVB at the level" });
     const wasOn = (await chip.getAttribute("aria-pressed")) === "true";
     await chip.click();
     await saved(page);
@@ -44,7 +44,7 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
     await page.waitForLoadState("networkidle");
     await expect(page.getByLabel("Stop loss", { exact: true })).toHaveValue(String(Number(stop.toFixed(2))));
     await expect(
-      page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "HVBs" }),
+      page.getByRole("group", { name: "A Tier Criteria met" }).getByRole("button", { name: "1H+ HVB at the level" }),
     ).toHaveAttribute("aria-pressed", String(!wasOn));
   });
 
@@ -88,7 +88,7 @@ test.describe("Edit trade, Basic tab (demo data)", () => {
 
     await expect(page.getByText("Manual trade: every field is editable.")).toBeVisible();
     await page.getByLabel("Pair").fill("SOL");
-    await page.getByRole("radio", { name: "Long" }).click();
+    await page.getByRole("radio", { name: "↗ Long" }).click();
     await page.getByRole("radio", { name: "Closed" }).click();
     await page.getByLabel("Entry price").fill("100");
     await page.getByLabel("Exit price").fill("110");

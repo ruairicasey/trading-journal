@@ -23,6 +23,8 @@ import { SYSTEM_FILTERS, type SystemFilterKey } from "@/lib/criteria";
 type Options = {
   pairs: { coin: string; displayPair: string }[];
   strategies: { id: string; label: string }[];
+  setupStyles?: { id: string; label: string }[];
+  fibLevels?: { id: string; label: string }[];
   sessions: string[];
 };
 
@@ -171,6 +173,17 @@ function FilterSheet({
             "Strategy",
             options.strategies.map((s) => ({ value: s.id, label: s.label })),
           )}
+          {(options.setupStyles?.length ?? 0) > 0 &&
+            sel(
+              "tstyle",
+              "Trade style",
+              options.setupStyles!.map((s) => ({ value: s.id, label: s.label })),
+            )}
+          {(options.fibLevels?.length ?? 0) > 0 &&
+            sel("fib", "Fib level", [
+              ...options.fibLevels!.map((s) => ({ value: s.id, label: s.label })),
+              { value: "unset", label: "Not recorded" },
+            ])}
           {sel(
             "grade",
             "Grade",

@@ -118,6 +118,24 @@ export async function nudgeQuestions(db: DB, tradeId: string) {
       answer: "one",
       options: tr.options.reacting_or_predicting,
     });
+  if (!jr.entry_trigger && tr.options.entry_trigger.length)
+    qs.push({
+      key: "entry_trigger",
+      field: "entry_trigger",
+      question: "What triggered the entry?",
+      answer: "one",
+      options: tr.options.entry_trigger,
+    });
+  if (!jr.trade_style && tr.options.trade_style.length)
+    qs.push({ key: "trade_style", field: "trade_style", question: "Mean reversion or momentum?", answer: "one", options: tr.options.trade_style });
+  if (!jr.fib_level && tr.options.fib_level.length)
+    qs.push({
+      key: "fib_level",
+      field: "fib_level",
+      question: "Was it at a fib level? (\"No fib level\" is one of the answers)",
+      answer: "one",
+      options: tr.options.fib_level,
+    });
   if (jr.in_prep === null) {
     qs.push({ key: "in_prep", field: "in_prep", question: "Was it in the prep?", answer: "yes_no" });
     if (tr.prep?.a_tier_setups.length)

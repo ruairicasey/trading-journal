@@ -22,7 +22,7 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   await page.goto(`/trades/${id}`);
   await page.waitForLoadState("networkidle");
   const criteria = page.getByRole("group", { name: "A Tier Criteria met" });
-  await criteria.getByRole("button", { name: "HVBs" }).click();
+  await criteria.getByRole("button", { name: "1H+ HVB at the level" }).click();
   await criteria.getByRole("button", { name: "Weekly EMAs" }).click();
   await expect(page.getByText("A Tier Criteria met (2 of 6)")).toBeVisible();
   await expect(page.getByTestId("setup-tier")).toContainText("A setup");
@@ -57,7 +57,7 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
     [id],
   );
   expect(j).toMatchObject({
-    a_tier_criteria: '["hvb","weekly_ema"]',
+    a_tier_criteria: '["hvb_1h","weekly_ema"]',
     trade_style: "generational",
     entry_approach: "reacting",
     sizing_ok: 0,
@@ -66,7 +66,7 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
   });
 
   // filter and search find it
-  await page.goto("/trades?period=all&crit=hvb&style=generational");
+  await page.goto("/trades?period=all&crit=hvb_1h&style=generational");
   await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
   await expect(
     page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`).getByTestId("trade-tier").locator("[data-tier=a]"),
@@ -80,7 +80,7 @@ test("trade criteria: pick them in the Edit form, rules warn on Yes, then filter
 
   // Analytics breakdowns
   await page.goto("/analytics?section=setup&period=all");
-  await expect(page.getByTestId("widget-a-tier")).toContainText("HVBs");
+  await expect(page.getByTestId("widget-a-tier")).toContainText("1H+ HVB at the level");
   await expect(page.getByTestId("widget-tier")).toContainText("A");
   await page.goto("/analytics?section=risk&period=all");
   await expect(page.getByTestId("widget-rule-broken")).toContainText("Sizing");

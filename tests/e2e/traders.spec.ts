@@ -7,7 +7,7 @@ test("Trader Confluence: picking traders ticks the criterion and saves them; unt
      where t.status = 'closed' and t.source = 'hyperliquid' order by t.entry_time desc limit 1 offset 2`,
   );
   const id = String(row.id);
-  await sql("update trade_journal set a_tier_criteria = '[\"hvb\"]', trader_ids = '[]' where trade_id = ?", [id]);
+  await sql("update trade_journal set a_tier_criteria = '[\"hvb\"]', trader_ids = '[]', entry_trigger_id = null, setup_style_id = null, fib_level_id = null where trade_id = ?", [id]);
 
   await page.goto(`/trades/${id}`);
   await page.waitForLoadState("networkidle");
@@ -17,7 +17,13 @@ test("Trader Confluence: picking traders ticks the criterion and saves them; unt
   await traders.getByRole("button", { name: "XO" }).click();
   await traders.getByRole("button", { name: "Morin" }).click();
   await expect(criterion).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("A Tier Criteria met (2 of 6)")).toBeVisible();
+  // the trade has the legacy HVBs tick: it shows, counts, and the count is out of the chips shown
+  await expect(page.getByText("A Tier Criteria met (2 of 7)")).toBeVisible();
+  // the entry trigger is separate: picking one doesn't change the count
+  await page.getByRole("radiogroup", { name: "Entry trigger" }).getByRole("radio", { name: "4H SFP" }).click();
+  await page.getByRole("radiogroup", { name: "Trade style" }).getByRole("radio", { name: "Mean reversion" }).click();
+  await page.getByRole("radiogroup", { name: "Fib level" }).getByRole("radio", { name: "Long 0.786" }).click();
+  await expect(page.getByText("A Tier Criteria met (2 of 7)")).toBeVisible();
   await page.getByRole("button", { name: /^Save/ }).click();
   await expect(page.getByTestId("save-status")).toContainText("Saved", { timeout: 10_000 });
   const [j] = await sql(
@@ -26,6 +32,12 @@ test("Trader Confluence: picking traders ticks the criterion and saves them; unt
     [id],
   );
   expect(j).toMatchObject({ c: '["hvb","trader"]', names: "XO,Morin" });
+  const [tg] = await sql("select v.label as l from trade_journal j join vocab_items v on v.id = j.entry_trigger_id where j.trade_id = ?", [id]);
+  expect(tg).toMatchObject({ l: "4H SFP" });
+  const [st] = await sql("select v.label as l from trade_journal j join vocab_items v on v.id = j.setup_style_id where j.trade_id = ?", [id]);
+  expect(st).toMatchObject({ l: "Mean reversion" });
+  const [fb] = await sql("select v.label as l from trade_journal j join vocab_items v on v.id = j.fib_level_id where j.trade_id = ?", [id]);
+  expect(fb).toMatchObject({ l: "Long 0.786" });
 
   // the criterion off: no traders
   await criterion.click();
@@ -34,4 +46,13 @@ test("Trader Confluence: picking traders ticks the criterion and saves them; unt
   await expect(page.getByTestId("save-status")).toContainText("Saved", { timeout: 10_000 });
   const [k] = await sql("select a_tier_criteria as c, trader_ids as t from trade_journal where trade_id = ?", [id]);
   expect(k).toMatchObject({ c: '["hvb"]', t: "[]" });
+  // the Trades filter finds it
+  const [mr] = await sql("select id from vocab_items where kind = 'setup_style' and label = 'Mean reversion'");
+  await page.goto(`/trades?period=all&tstyle=${mr.id}`);
+  await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
+  await page.goto("/trades?period=all&fib=fib-long-0786");
+  await expect(page.locator(`[data-testid=trade-row][data-trade-id="${id}"]`)).toBeVisible();
+  await page.goto("/analytics?section=setup&period=all");
+  await expect(page.getByTestId("widget-fib-level")).toContainText("Long 0.786");
+  await expect(page.getByTestId("widget-setup-style")).toContainText("Mean reversion");
 });

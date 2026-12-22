@@ -4,6 +4,7 @@ import { AlertTriangle } from "lucide-react";
 import {
   A_TIER_CRITERIA,
   A_TIER_LABEL,
+  isRetiredCriterion,
   autoTwoR,
   ENTRY_APPROACH_LABEL,
   ENTRY_APPROACHES,
@@ -148,6 +149,10 @@ export function CriteriaFields({
   since,
   thesisMissing,
   traders = [],
+  triggers = [],
+  styles = [],
+  fibs = [],
+  storedCriteria,
 }: {
   value: SystemFields;
   onChange: Change;
@@ -159,13 +164,24 @@ export function CriteriaFields({
   thesisMissing?: { where: React.ReactNode } | null;
   /** the Traders list (Settings → Journal lists), for Trader Confluence */
   traders?: { id: string; label: string; archived?: boolean }[];
+  /** the Entry triggers list: what set off the entry (not a criterion, so not in the tier) */
+  triggers?: { id: string; label: string; archived?: boolean }[];
+  /** the Trade styles list (mean reversion / momentum): informational, not in the tier */
+  styles?: { id: string; label: string; archived?: boolean }[];
+  /** the Fib levels list: informational, not in the tier */
+  fibs?: { id: string; label: string; archived?: boolean }[];
+  /** the criteria as loaded: a retired one shows only if the trade had it (so a mis-tap can be undone) */
+  storedCriteria?: readonly string[];
 }) {
+  const shown = A_TIER_CRITERIA.filter(
+    (k) => !isRetiredCriterion(k) || (storedCriteria ?? v.aTierCriteria).includes(k) || v.aTierCriteria.includes(k),
+  );
   const shownOrder = v.orderType ?? detectedOrderType;
   const tier = setupTier(v.aTierCriteria.length, entryTime, since);
   return (
     <div className="grid gap-4" data-testid="criteria-fields">
       <Field
-        label={`A Tier Criteria met (${v.aTierCriteria.length} of ${A_TIER_CRITERIA.length})`}
+        label={`A Tier Criteria met (${v.aTierCriteria.length} of ${shown.length})`}
         hint={
           <span className="flex flex-wrap items-center gap-2" data-testid="setup-tier">
             Setup tier <TierBadge tier={tier} />
@@ -176,7 +192,8 @@ export function CriteriaFields({
         <MultiChips
           aria-label="A Tier Criteria met"
           testId="a-tier-criteria"
-          list={A_TIER_CRITERIA}
+          // retired ones only where the trade already has them (they still count; untick to drop them)
+          list={shown}
           labels={A_TIER_LABEL}
           value={v.aTierCriteria}
           onChange={(aTierCriteria) =>
@@ -218,6 +235,36 @@ export function CriteriaFields({
           </div>
         )}
       </Field>
+      {triggers.length > 0 && (
+        <Field label="Entry trigger" hint="What set off the entry. Not a criterion: it doesn't change the setup tier.">
+          <ChipSelect
+            aria-label="Entry trigger"
+            options={triggers.map((x) => ({ value: x.id, label: x.label }))}
+            value={v.entryTriggerId}
+            onChange={(entryTriggerId) => onChange({ entryTriggerId })}
+          />
+        </Field>
+      )}
+      {styles.length > 0 && (
+        <Field label="Trade style" hint="Mean reversion or momentum. Not a criterion: it doesn't change the setup tier.">
+          <ChipSelect
+            aria-label="Trade style"
+            options={styles.map((x) => ({ value: x.id, label: x.label }))}
+            value={v.setupStyleId}
+            onChange={(setupStyleId) => onChange({ setupStyleId })}
+          />
+        </Field>
+      )}
+      {fibs.length > 0 && (
+        <Field label="Fib level" hint="The Fibonacci level traded, if any. Not a criterion: it doesn't change the setup tier.">
+          <ChipSelect
+            aria-label="Fib level"
+            options={fibs.map((x) => ({ value: x.id, label: x.label }))}
+            value={v.fibLevelId}
+            onChange={(fibLevelId) => onChange({ fibLevelId })}
+          />
+        </Field>
+      )}
       <Field label="Trade type">
         <ChipSelect
           aria-label="Trade type"

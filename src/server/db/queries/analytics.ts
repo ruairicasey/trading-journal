@@ -21,6 +21,8 @@ import {
 const t = s.trades;
 const j = s.tradeJournal;
 const strategy = alias(s.vocabItems, "strategy");
+const setupStyle = alias(s.vocabItems, "setup_style");
+const fibLevel = alias(s.vocabItems, "fib_level");
 
 /**
  * Closed, live trades with the journal fields the analytics page groups by (computed in JS).
@@ -51,6 +53,10 @@ export async function analyticsTrades(
       grade: j.grade,
       strategyId: j.strategyId,
       strategy: strategy.label,
+      setupStyleId: j.setupStyleId,
+      setupStyle: setupStyle.label,
+      fibLevelId: j.fibLevelId,
+      fibLevel: fibLevel.label,
       htf: j.htfTimeframes,
       flags: t.flags,
       riskUsd: sql<number | null>`case when ${j.stopLoss} is not null and ${t.avgEntry} is not null
@@ -82,6 +88,8 @@ export async function analyticsTrades(
     .from(t)
     .leftJoin(j, eq(j.tradeId, t.id))
     .leftJoin(strategy, eq(strategy.id, j.strategyId))
+    .leftJoin(setupStyle, eq(setupStyle.id, j.setupStyleId))
+    .leftJoin(fibLevel, eq(fibLevel.id, j.fibLevelId))
     .where(
       and(
         accountIn(t.accountId, accountId),

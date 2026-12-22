@@ -7,7 +7,7 @@
  * metrics are recomputed here from the entered values.
  */
 import { RulesCheckSchema } from "../../lib/rules-check";
-import { A_TIER_CRITERIA, cleanKeys, ENTRY_APPROACHES, ORDER_TYPES, orderTypeFromCrossed, RULE_BREAKS, TRADE_STYLES } from "../../lib/criteria";
+import { A_TIER_CRITERIA, cleanKeys, withoutNewRetired, ENTRY_APPROACHES, ORDER_TYPES, orderTypeFromCrossed, RULE_BREAKS, TRADE_STYLES } from "../../lib/criteria";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
@@ -45,6 +45,12 @@ export const SystemFieldsSchema = z.object({
   prepSetupId: id.nullable().default(null),
   /** Trader Confluence: which traders (Traders list ids); absent from an older page = what's stored stays */
   traderIds: z.array(id).max(50).default([]),
+  /** what triggered the entry (Entry triggers list id); not a criterion. Absent from an older page = stays */
+  entryTriggerId: id.nullable().default(null),
+  /** "Trade style" (mean reversion / momentum; Trade styles list id); not a criterion. Absent from an older page = stays */
+  setupStyleId: id.nullable().default(null),
+  /** the Fibonacci level traded (Fib levels list id), if any; not a criterion. Absent from an older page = stays */
+  fibLevelId: id.nullable().default(null),
 });
 export type SystemFields = z.infer<typeof SystemFieldsSchema>;
 
@@ -127,6 +133,9 @@ export function systemFieldsOf(j: Partial<typeof s.tradeJournal.$inferSelect> | 
     prepSetup: j?.inPrep ? (j?.prepSetup ?? null) : null,
     prepSetupId: j?.inPrep ? (j?.prepSetupId ?? null) : null,
     traderIds: [...new Set(j?.traderIds ?? [])],
+    entryTriggerId: j?.entryTriggerId ?? null,
+    setupStyleId: j?.setupStyleId ?? null,
+    fibLevelId: j?.fibLevelId ?? null,
   };
 }
 
@@ -146,7 +155,7 @@ export function systemChanges(next: SystemFields, base: SystemFields, stored: Sy
     out.aTierCriteria = merge(A_TIER_CRITERIA, n.aTierCriteria, b.aTierCriteria, stored.aTierCriteria);
   if (JSON.stringify(n.rulesBroken) !== JSON.stringify(b.rulesBroken))
     out.rulesBroken = merge(RULE_BREAKS, n.rulesBroken, b.rulesBroken, stored.rulesBroken);
-  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk", "inPrep"] as const) {
+  for (const k of ["tradeStyle", "entryApproach", "orderType", "twoROk", "stopSet", "sizingOk", "inPrep", "entryTriggerId", "setupStyleId", "fibLevelId"] as const) {
     if (n[k] !== b[k]) (out as Record<string, unknown>)[k] = n[k];
   }
   // the setup picked is one answer in two columns (its row and its wording): written together
@@ -179,12 +188,12 @@ export function systemSet(v: SystemFields) {
 }
 
 /** Keeps only ids on the Traders list (a stale or made-up id is dropped, never stored). */
-export async function knownTraders(db: Pick<DB, "select">, ids: string[]) {
+export async function knownTraders(db: Pick<DB, "select">, ids: string[], kind: s.VocabKind = "trader") {
   if (!ids.length) return [];
   const rows = await db
     .select({ id: s.vocabItems.id })
     .from(s.vocabItems)
-    .where(and(eq(s.vocabItems.kind, "trader"), inArray(s.vocabItems.id, ids)));
+    .where(and(eq(s.vocabItems.kind, kind), inArray(s.vocabItems.id, ids)));
   const ok = new Set(rows.map((r) => r.id));
   return ids.filter((x) => ok.has(x));
 }
@@ -293,7 +302,7 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
         archived: s.vocabItems.archived,
       })
       .from(s.vocabItems)
-      .where(inArray(s.vocabItems.kind, ["confluence", "sl_reason", "tp_reason", "mistake", "emotion", "exit_reason", "trader"]))
+      .where(inArray(s.vocabItems.kind, ["confluence", "sl_reason", "tp_reason", "mistake", "emotion", "exit_reason", "trader", "entry_trigger", "setup_style", "fib_level"]))
       .orderBy(asc(s.vocabItems.sort), asc(s.vocabItems.label)),
     db
       .select({ id: s.vocabCategories.id, kind: s.vocabCategories.kind, name: s.vocabCategories.name, archived: s.vocabCategories.archived })
@@ -327,6 +336,9 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
   const used = new Set(vocab.map((v) => v.itemId));
   for (const k of ["emotionBeforeId", "emotionAfterId", "exitReasonId"] as const) if (journal?.[k]) used.add(journal[k]!);
   for (const x of journal?.traderIds ?? []) used.add(x);
+  if (journal?.entryTriggerId) used.add(journal.entryTriggerId);
+  if (journal?.setupStyleId) used.add(journal.setupStyleId);
+  if (journal?.fibLevelId) used.add(journal.fibLevelId);
   const vocabByKind = (kind: s.VocabKind) => allVocab.filter((v) => v.kind === kind && (!v.archived || used.has(v.id)));
   return {
     vocab: {
@@ -337,6 +349,9 @@ export async function loadTradeForEdit(db: DB, accountId: string, tradeId: strin
       emotion: vocabByKind("emotion"),
       exit_reason: vocabByKind("exit_reason"),
       trader: vocabByKind("trader"),
+      entry_trigger: vocabByKind("entry_trigger"),
+      setup_style: vocabByKind("setup_style"),
+      fib_level: vocabByKind("fib_level"),
     },
     categories: categories.filter((c) => !c.archived),
     selected: {
@@ -590,6 +605,13 @@ export async function saveTradeBasic(
     // with a base, only what you changed on the page is written (a field equal to what the page loaded is left as stored)
     const js = journalSet as Record<string, unknown>;
     if (Array.isArray(js.traderIds)) js.traderIds = await knownTraders(tx, js.traderIds as string[]);
+    if (typeof js.entryTriggerId === "string")
+      js.entryTriggerId = (await knownTraders(tx, [js.entryTriggerId], "entry_trigger"))[0] ?? existingJournal?.entryTriggerId ?? null;
+    if (typeof js.setupStyleId === "string")
+      js.setupStyleId = (await knownTraders(tx, [js.setupStyleId], "setup_style"))[0] ?? existingJournal?.setupStyleId ?? null;
+    if (typeof js.fibLevelId === "string")
+      js.fibLevelId = (await knownTraders(tx, [js.fibLevelId], "fib_level"))[0] ?? existingJournal?.fibLevelId ?? null;
+    if (Array.isArray(js.aTierCriteria)) js.aTierCriteria = withoutNewRetired(js.aTierCriteria as string[], existingJournal?.aTierCriteria ?? []);
     if (input.analysis && base.analysis) {
       for (const k of ANALYSIS_COLS) if (same(input.analysis[k], base.analysis[k])) delete js[k];
     }

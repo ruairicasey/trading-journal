@@ -31,5 +31,8 @@ export const VOCAB_KINDS = [
   "mistake",
   "emotion",
   "trader",
+  "entry_trigger",
+  "setup_style",
+  "fib_level",
 ] as const;
 export type VocabKind = (typeof VOCAB_KINDS)[number];

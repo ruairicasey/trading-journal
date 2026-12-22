@@ -16,6 +16,8 @@ import { getConfig } from "../config";
 import {
   A_TIER_CRITERIA,
   A_TIER_LABEL,
+  ACTIVE_CRITERIA,
+  isRetiredCriterion,
   type ATierCriterion,
   autoTwoR,
   cleanKeys,
@@ -184,8 +186,11 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
   const tr = await db.query.trades.findFirst({ where: and(eq(t.id, tradeId), isNull(t.deletedAt)) });
   if (!tr) throw new ToolError("Trade not found");
   const jr = (await db.query.tradeJournal.findFirst({ where: eq(j.tradeId, tradeId) })) ?? null;
-  const [traders, emotions, exits, mistakes, links, firstFill, since] = await Promise.all([
+  const [traders, triggers, styles, fibs, emotions, exits, mistakes, links, firstFill, since] = await Promise.all([
     vocab(db, "trader"),
+    vocab(db, "entry_trigger"),
+    vocab(db, "setup_style"),
+    vocab(db, "fib_level"),
     vocab(db, "emotion"),
     vocab(db, "exit_reason"),
     vocab(db, "mistake"),
@@ -213,6 +218,12 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
       a_tier_criteria: crit.map((k) => A_TIER_LABEL[k]),
       // Trader Confluence's traders ([] with the criterion ticked = not recorded)
       traders: (jr?.traderIds ?? []).map((id) => label(traders, id)).filter(Boolean),
+      // what set off the entry; not a criterion (doesn't change the setup tier)
+      entry_trigger: label(triggers, jr?.entryTriggerId),
+      // mean reversion or momentum; not a criterion
+      trade_style: label(styles, jr?.setupStyleId),
+      // the Fibonacci level traded, if any; not a criterion
+      fib_level: label(fibs, jr?.fibLevelId),
       setup_tier: SETUP_TIER_LABEL[setupTier(crit.length, tr.entryTime, since)],
       trade_type: jr?.tradeStyle ? TRADE_STYLE_LABEL[jr.tradeStyle] : null,
       reacting_or_predicting: jr?.entryApproach ? ENTRY_APPROACH_LABEL[jr.entryApproach] : null,
@@ -247,8 +258,11 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
         }
       : null,
     options: {
-      a_tier_criteria: A_TIER_CRITERIA.map((k) => A_TIER_LABEL[k]),
+      a_tier_criteria: ACTIVE_CRITERIA.map((k) => A_TIER_LABEL[k]),
       traders: traders.filter((e) => !e.archived).map((e) => e.label),
+      entry_trigger: triggers.filter((e) => !e.archived).map((e) => e.label),
+      trade_style: styles.filter((e) => !e.archived).map((e) => e.label),
+      fib_level: fibs.filter((e) => !e.archived).map((e) => e.label),
       trade_type: TRADE_STYLES.map((k) => TRADE_STYLE_LABEL[k]),
       reacting_or_predicting: ENTRY_APPROACHES.map((k) => ENTRY_APPROACH_LABEL[k]),
       rules_broken: RULE_BREAKS.map((k) => RULE_BREAK_LABEL[k]),
@@ -265,8 +279,11 @@ export async function readTrade(db: DB, tradeId: string, includeAmounts: boolean
 const text = z.string().max(20_000).nullable();
 export const TradePatch = z
   .object({
-    a_tier_criteria: z.array(z.string().max(100)).max(6),
+    a_tier_criteria: z.array(z.string().max(100)).max(A_TIER_CRITERIA.length),
     traders: z.array(z.string().max(100)).max(50),
+    entry_trigger: z.string().max(100).nullable(),
+    trade_style: z.string().max(100).nullable(),
+    fib_level: z.string().max(100).nullable(),
     trade_type: z.string().max(50).nullable(),
     reacting_or_predicting: z.string().max(50).nullable(),
     in_prep: z.boolean().nullable(),
@@ -291,6 +308,9 @@ export type TradePatchInput = z.infer<typeof TradePatch>;
 type Col =
   | "aTierCriteria"
   | "traderIds"
+  | "entryTriggerId"
+  | "setupStyleId"
+  | "fibLevelId"
   | "tradeStyle"
   | "entryApproach"
   | "inPrep"
@@ -319,12 +339,28 @@ async function resolve(db: DB, p: TradePatchInput, daySetups: SetupOption[]): Pr
     const hit = label ? daySetups.find((x) => norm(x.label) === norm(label)) : undefined;
     return { prepSetup: hit?.label ?? (label || null), prepSetupId: hit?.id ?? null };
   };
-  if (p.a_tier_criteria) v.aTierCriteria = cleanKeys(A_TIER_CRITERIA, p.a_tier_criteria.map((x) => pick(A_TIER_LABEL, x, "A Tier criterion")));
+  if (p.a_tier_criteria)
+    v.aTierCriteria = cleanKeys(
+      A_TIER_CRITERIA,
+      p.a_tier_criteria.map((x) => {
+        const n = norm(x);
+        const hit = A_TIER_CRITERIA.find((k) => norm(k) === n || norm(A_TIER_LABEL[k]) === n);
+        // the options offered are today's; a retired one is only accepted on a trade that already has it
+        if (!hit) throw new ToolError(`Unknown A Tier criterion "${x.slice(0, 60)}". Options: ${ACTIVE_CRITERIA.map((k) => A_TIER_LABEL[k]).join("; ")}`);
+        return hit;
+      }),
+    );
   if (p.traders) {
     const items = await vocab(db, "trader");
     const ids = new Set(p.traders.map((x) => vocabId(items, x, "trader")));
     v.traderIds = items.filter((i) => ids.has(i.id)).map((i) => i.id); // in the list's order
   }
+  if (p.entry_trigger !== undefined)
+    v.entryTriggerId = p.entry_trigger === null ? null : vocabId(await vocab(db, "entry_trigger"), p.entry_trigger, "entry trigger");
+  if (p.trade_style !== undefined)
+    v.setupStyleId = p.trade_style === null ? null : vocabId(await vocab(db, "setup_style"), p.trade_style, "trade style");
+  if (p.fib_level !== undefined)
+    v.fibLevelId = p.fib_level === null ? null : vocabId(await vocab(db, "fib_level"), p.fib_level, "fib level");
   if (p.trade_type !== undefined) v.tradeStyle = p.trade_type === null ? null : pick(TRADE_STYLE_LABEL, p.trade_type, "trade type");
   if (p.reacting_or_predicting !== undefined)
     v.entryApproach = p.reacting_or_predicting === null ? null : pick(ENTRY_APPROACH_LABEL, p.reacting_or_predicting, "reacting or predicting");
@@ -454,6 +490,12 @@ export async function updateTrade(
   // Trader Confluence: any trader ticks the criterion; the criterion taken off clears the traders
   if (next.aTierCriteria !== undefined || next.traderIds !== undefined) {
     const { cur } = await currentValues(db, tradeId, ["aTierCriteria", "traderIds"]);
+    // a retired criterion stays on the trades that have it, but can't be ticked again
+    if (next.aTierCriteria !== undefined) {
+      const added = (next.aTierCriteria as string[]).filter((k) => isRetiredCriterion(k) && !(cur.aTierCriteria as string[]).includes(k));
+      if (added.length)
+        throw new ToolError(`Retired criterion, kept only on older trades: ${added.map((k) => A_TIER_LABEL[k as ATierCriterion]).join("; ")}`);
+    }
     const crit = (next.aTierCriteria ?? cur.aTierCriteria) as ATierCriterion[];
     const traders = (next.traderIds ?? cur.traderIds) as string[];
     if (traders.length && !crit.includes("trader")) {
@@ -475,6 +517,9 @@ export async function updateTrade(
 const FIELD_NAME: Record<string, string> = {
   aTierCriteria: "a_tier_criteria",
   traderIds: "traders",
+  entryTriggerId: "entry_trigger",
+  setupStyleId: "trade_style",
+  fibLevelId: "fib_level",
   tradeStyle: "trade_type",
   entryApproach: "reacting_or_predicting",
   inPrep: "in_prep",

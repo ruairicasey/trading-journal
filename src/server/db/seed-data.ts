@@ -207,6 +207,17 @@ export const SEED_VOCAB: Record<VocabKind, SeedList> = {
 
   trader: [{ items: ["XO", "Morin", "Hedgedhog", "C2M"] }],
 
+  setup_style: [{ items: ["Mean reversion", "Momentum"] }],
+
+  // "No fib level" is an answer too (unanswered stays empty: "Not recorded")
+  fib_level: [{ items: ["Long 0.786", "Short 0.236", "No fib level"] }],
+
+  entry_trigger: [
+    {
+      items: ["5m HVB SFP", "15m HVB SFP", "30m HVB SFP", "1H HVB SFP", "1H SFP", "4H SFP", "12H SFP", "Daily SFP", "Weekly SFP"],
+    },
+  ],
+
   emotion: [
     {
       items: ["Confident", "Neutral", "Calm", "Anxious", "FOMO", "Revenge", "Greedy", "Fearful", "Frustrated", "Euphoric"],
@@ -224,6 +235,9 @@ export const VOCAB_KIND_LABELS: Record<VocabKind, string> = {
   mistake: "Mistakes",
   emotion: "Emotions",
   trader: "Traders",
+  entry_trigger: "Entry triggers",
+  setup_style: "Trade styles",
+  fib_level: "Fib levels",
 };
 
 /** Sessions are defined in UTC hours (end exclusive, may wrap past midnight). Editable in Settings. */

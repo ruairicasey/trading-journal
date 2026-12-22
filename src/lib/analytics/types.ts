@@ -11,6 +11,12 @@ export type AnalyticsTrade = ClosedTrade & {
   grade: string | null;
   strategyId: string | null;
   strategy: string | null;
+  /** "Trade style": mean reversion / momentum (Trade styles list); optional for callers that don't load it */
+  setupStyleId?: string | null;
+  setupStyle?: string | null;
+  /** the Fibonacci level traded (Fib levels list), if any */
+  fibLevelId?: string | null;
+  fibLevel?: string | null;
   /** higher-timeframe confluences (journal) */
   htf: string[];
   confluences: { id: string; label: string }[];

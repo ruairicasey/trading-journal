@@ -7,16 +7,34 @@
  */
 import { rewardRisk } from "./trade-math";
 
-export const A_TIER_CRITERIA = ["sr", "key_level", "hvb", "daily_ema", "weekly_ema", "trader"] as const;
+/**
+ * Every criterion a trade can have ticked, in display order. To add one (e.g. a range criterion), add its key here,
+ * its label below, and leave it out of RETIRED_CRITERIA. Every ticked key counts towards the setup tier.
+ */
+export const A_TIER_CRITERIA = ["sr", "range", "key_level", "hvb", "hvb_1h", "daily_ema", "weekly_ema", "trader"] as const;
 export type ATierCriterion = (typeof A_TIER_CRITERIA)[number];
 export const A_TIER_LABEL: Record<ATierCriterion, string> = {
-  sr: "Long Support or Short Resistance",
+  sr: "Long Support or Short Resistance (retired)",
+  range: "Long Range Low or Short Range High",
   key_level: "Key Level Confluence",
-  hvb: "HVBs",
+  hvb: "HVBs (legacy, timeframe not recorded)",
+  hvb_1h: "1H+ HVB at the level",
   daily_ema: "Daily EMAs",
   weekly_ema: "Weekly EMAs",
   trader: "Trader Confluence",
 };
+/**
+ * No longer offered for new picks. Past trades that have one keep it (it still counts, so their setup tier doesn't
+ * change) and can untick it, but nothing can tick it again.
+ */
+export const RETIRED_CRITERIA: readonly ATierCriterion[] = ["sr", "hvb"];
+/** what you can pick today */
+export const ACTIVE_CRITERIA = A_TIER_CRITERIA.filter((k) => !RETIRED_CRITERIA.includes(k));
+export const isRetiredCriterion = (k: string) => (RETIRED_CRITERIA as readonly string[]).includes(k);
+/** A list about to be saved, with any retired criterion the trade didn't already have taken out. */
+export function withoutNewRetired<K extends string>(next: readonly K[], stored: readonly string[]): K[] {
+  return next.filter((k) => !isRetiredCriterion(k) || stored.includes(k));
+}
 
 /** "Trade type" in the UI (the older planned / reactive field is a different thing and stays). */
 export const TRADE_STYLES = ["scalp", "mtf", "htf_swing", "generational"] as const;

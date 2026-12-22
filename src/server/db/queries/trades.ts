@@ -252,6 +252,8 @@ function filterConditions(
   if (f.pair) c.push(eq(t.coin, f.pair));
   if (f.dir) c.push(eq(t.direction, f.dir));
   if (f.strategy) c.push(eq(j.strategyId, f.strategy));
+  if (f.tstyle) c.push(eq(j.setupStyleId, f.tstyle));
+  if (f.fib) c.push(f.fib === "unset" ? isNull(j.fibLevelId) : eq(j.fibLevelId, f.fib));
   if (f.grade) c.push(eq(j.grade, f.grade));
   if (f.session) c.push(eq(j.session, f.session));
   if (f.type) c.push(eq(j.tradeType, f.type));
@@ -454,7 +456,7 @@ export async function countNotes(db: DB, accountId: AccountScope, q?: string) {
 
 /** Options for the filter panel, from the account's own data. */
 export async function filterOptions(db: DB, accountId: AccountScope, walletId: string | null = null) {
-  const [pairs, strategies] = await Promise.all([
+  const [pairs, strategies, setupStyles, fibLevels] = await Promise.all([
     db
       .selectDistinct({ coin: t.coin, displayPair: t.displayPair })
       .from(t)
@@ -465,8 +467,18 @@ export async function filterOptions(db: DB, accountId: AccountScope, walletId: s
       .from(s.vocabItems)
       .where(and(eq(s.vocabItems.kind, "strategy"), eq(s.vocabItems.archived, false)))
       .orderBy(asc(s.vocabItems.sort)),
+    db
+      .select({ id: s.vocabItems.id, label: s.vocabItems.label })
+      .from(s.vocabItems)
+      .where(eq(s.vocabItems.kind, "setup_style"))
+      .orderBy(asc(s.vocabItems.sort)),
+    db
+      .select({ id: s.vocabItems.id, label: s.vocabItems.label })
+      .from(s.vocabItems)
+      .where(eq(s.vocabItems.kind, "fib_level"))
+      .orderBy(asc(s.vocabItems.sort)),
   ]);
-  return { pairs, strategies };
+  return { pairs, strategies, setupStyles, fibLevels };
 }
 
 /** ⌘K live results. */

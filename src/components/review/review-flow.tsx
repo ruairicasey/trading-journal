@@ -310,7 +310,7 @@ export function ReviewFlow({
                   value={draft.system}
                   onChange={patchSystem}
                   detectedOrderType={d.detectedOrderType}
-          traders={d.vocab.trader}
+          traders={d.vocab.trader} triggers={d.vocab.entry_trigger} styles={d.vocab.setup_style} fibs={d.vocab.fib_level} storedCriteria={d.system.aTierCriteria}
                   entryTime={t.entryTime}
                   since={d.criteriaSince}
                   thesisMissing={

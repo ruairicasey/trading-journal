@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
 import { RulesCheckSchema } from "../../lib/rules-check";
+import { withoutNewRetired } from "../../lib/criteria";
 import { knownTraders, SystemFieldsSchema, systemChanges, systemFieldsOf } from "./journal";
 import { markCriteriaStarted } from "../db/queries/trades";
 
@@ -107,6 +108,17 @@ export async function saveTradeReview(
   }
   // system fields: each one you changed in the flow (a missing base means an older page: change nothing)
   if (n.system && b.system) Object.assign(set, systemChanges(n.system, b.system, systemFieldsOf(existing)));
+  if (Array.isArray((set as { aTierCriteria?: unknown }).aTierCriteria))
+    (set as { aTierCriteria: string[] }).aTierCriteria = withoutNewRetired((set as { aTierCriteria: string[] }).aTierCriteria, existing?.aTierCriteria ?? []);
+  if (typeof (set as { entryTriggerId?: unknown }).entryTriggerId === "string")
+    (set as { entryTriggerId: string | null }).entryTriggerId =
+      (await knownTraders(db, [(set as { entryTriggerId: string }).entryTriggerId], "entry_trigger"))[0] ?? existing?.entryTriggerId ?? null;
+  if (typeof (set as { setupStyleId?: unknown }).setupStyleId === "string")
+    (set as { setupStyleId: string | null }).setupStyleId =
+      (await knownTraders(db, [(set as { setupStyleId: string }).setupStyleId], "setup_style"))[0] ?? existing?.setupStyleId ?? null;
+  if (typeof (set as { fibLevelId?: unknown }).fibLevelId === "string")
+    (set as { fibLevelId: string | null }).fibLevelId =
+      (await knownTraders(db, [(set as { fibLevelId: string }).fibLevelId], "fib_level"))[0] ?? existing?.fibLevelId ?? null;
   if (Array.isArray((set as { traderIds?: unknown }).traderIds))
     (set as { traderIds: string[] }).traderIds = await knownTraders(db, (set as { traderIds: string[] }).traderIds);
   const mistakesChanged = !same(mistakes, sortedSet(b.mistakes));

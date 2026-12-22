@@ -32,6 +32,10 @@ const FilterSchema = z.object({
   dir: z.enum(["long", "short"]).optional().catch(undefined),
   outcome: z.enum(["win", "loss", "be"]).optional().catch(undefined),
   strategy: z.string().max(64).optional().catch(undefined),
+  /** "Trade style" (mean reversion / momentum): a Trade styles list id */
+  tstyle: z.string().max(64).optional().catch(undefined),
+  /** Fib level: a Fib levels list id (including its "No fib level" answer), or "unset" for not answered yet */
+  fib: z.string().max(64).optional().catch(undefined),
   grade: z.enum(GRADES).optional().catch(undefined),
   session: z.string().max(40).optional().catch(undefined),
   type: z.enum(TRADE_TYPES).optional().catch(undefined),
@@ -83,6 +87,8 @@ export const FILTER_KEYS = [
   "dir",
   "outcome",
   "strategy",
+  "tstyle",
+  "fib",
   "grade",
   "session",
   "type",

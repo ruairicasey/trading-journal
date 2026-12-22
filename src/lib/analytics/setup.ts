@@ -24,6 +24,8 @@ export type SetupWidgetId =
   | "a-tier"
   | "a-tier-count"
   | "style"
+  | "setup-style"
+  | "fib-level"
   | "approach"
   | "order-type"
   | "direction"
@@ -44,6 +46,8 @@ export const SETUP_WIDGETS: { id: SetupWidgetId; title: string; description: str
   { id: "a-tier", title: "By A Tier criterion", description: "Each criterion's record (a trade counts once per criterion ticked)" },
   { id: "a-tier-count", title: "By number of A Tier criteria", description: "Do more criteria mean better trades?" },
   { id: "style", title: "By trade type", description: "Scalp, MTF, HTF swing or generational" },
+  { id: "setup-style", title: "Mean reversion vs momentum", description: "Your Trade style on each trade" },
+  { id: "fib-level", title: "By fib level", description: "Each Fibonacci level traded, against No fib level (and trades not answered yet)" },
   { id: "approach", title: "Reacting vs predicting", description: "Entries reacting to price against entries predicting it" },
   { id: "order-type", title: "Limit vs market", description: "Your order type, else the opening fill (maker = limit, taker = market)" },
   { id: "trade-type", title: "Planned vs reactive", description: "Setups you planned against trades taken on the fly" },
@@ -110,6 +114,15 @@ export function setupBreakdowns(trades: AnalyticsTrade[], opts: { minN?: number;
       g((t) => (t.tradeStyle ? { key: t.tradeStyle, label: TRADE_STYLE_LABEL[t.tradeStyle] } : UNSET), {
         order: [...TRADE_STYLES, UNSET.key],
       }),
+    ),
+    "setup-style": bd(
+      "setup-style",
+      g((t) => (t.setupStyleId ? { key: t.setupStyleId, label: t.setupStyle ?? "Trade style" } : UNSET)),
+    ),
+    "fib-level": bd(
+      "fib-level",
+      // "No fib level" is a list answer; empty means not answered yet
+      g((t) => (t.fibLevelId ? { key: t.fibLevelId, label: t.fibLevel ?? "Fib level" } : { key: UNSET.key, label: "Not recorded" })),
     ),
     approach: bd(
       "approach",

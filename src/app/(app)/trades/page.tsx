@@ -87,6 +87,8 @@ export default async function TradesPage({
   const labelFor = (k: (typeof FILTER_KEYS)[number], v: unknown) => {
     if (k === "pair") return options.pairs.find((p) => p.coin === v)?.displayPair ?? String(v);
     if (k === "strategy") return options.strategies.find((s) => s.id === v)?.label ?? "Strategy";
+    if (k === "tstyle") return options.setupStyles.find((s) => s.id === v)?.label ?? "Trade style";
+    if (k === "fib") return v === "unset" ? "Fib level not recorded" : (options.fibLevels.find((s) => s.id === v)?.label ?? "Fib level");
     if (k === "period") return PERIOD_LABELS[v as keyof typeof PERIOD_LABELS];
     if (k === "minR") return `R ≥ ${v}`;
     if (k === "maxR") return `R ≤ ${v}`;
@@ -190,6 +192,8 @@ export default async function TradesPage({
         options={{
           pairs: options.pairs,
           strategies: options.strategies,
+          setupStyles: options.setupStyles,
+          fibLevels: options.fibLevels,
           sessions: sessions.map((s) => s.name),
         }}
         activeCount={activeFilterCount(filters)}

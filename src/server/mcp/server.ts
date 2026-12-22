@@ -24,7 +24,7 @@ export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `This is the owner's private trading journal. To journal trades: call list_trades_to_journal, then for each
 trade call get_trade, describe it briefly (pair, direction, when, entry, exit, result in R), ask the owner about it one or
 two questions at a time, and save their answers with update_trade_journal (only the fields they answered; mark_reviewed
-when done). Use the option labels get_trade returns. Never guess an answer. Read the day's prep (get_trade includes it)
+when done). Use the option labels get_trade returns (ask which traders for Trader Confluence, and the entry trigger, trade style and fib level, which are not criteria). Never guess an answer. Read the day's prep (get_trade includes it)
 to ask whether the trade was one of its A Tier Setups. If the owner says to undo, call undo_last_write. Don't mention
 dollar amounts unless the owner asks for them.
 
@@ -89,7 +89,10 @@ export const TOOLS = [
               ...strArr,
               description: "Trader Confluence: which traders (replaces the list; any trader also ticks the Trader Confluence criterion)",
             },
-            trade_type: nullable(str),
+            fib_level: nullable({ ...str, description: "the Fibonacci level traded, from get_trade's options (\"No fib level\" when there wasn't one; null = not answered). Not an A Tier criterion" }),
+            trade_style: nullable({ ...str, description: "Mean reversion or Momentum (get_trade's options; not trade_type, not an A Tier criterion)" }),
+            entry_trigger: nullable({ ...str, description: "what set off the entry, from get_trade's options (not an A Tier criterion)" }),
+            trade_type: nullable({ ...str, description: "Scalp, MTF, HTF swing or Generational: the trade's timeframe (not trade_style)" }),
             reacting_or_predicting: nullable(str),
             in_prep: nullable({ type: "boolean" }),
             prep_setup: nullable({ ...str, description: "which of that day's A Tier Setups it was, worded as get_trade lists it" }),

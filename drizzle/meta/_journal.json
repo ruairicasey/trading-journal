@@ -190,6 +190,27 @@
       "when": 1797908806595,
       "tag": "0026_trader_confluence",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797910213198,
+      "tag": "0027_entry_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797910806246,
+      "tag": "0028_setup_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797911166536,
+      "tag": "0029_fib_level",
+      "breakpoints": true
     }
   ]
 }

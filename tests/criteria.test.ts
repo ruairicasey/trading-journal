@@ -59,7 +59,8 @@ describe("criteria helpers", () => {
     expect(cleanKeys(RULE_BREAKS, ["sizing", "gone", "two_r", "sizing"])).toEqual(["two_r", "sizing"]);
     expect(systemFilterLabel("broke", "sizing")).toBe("Broke: Sizing");
     expect(systemFilterLabel("twoR", "no")).toBe("2R minimum: No");
-    expect(systemFilterLabel("crit", "hvb")).toBe("HVBs");
+    expect(systemFilterLabel("crit", "hvb")).toBe("HVBs (legacy, timeframe not recorded)");
+    expect(systemFilterLabel("crit", "hvb_1h")).toBe("1H+ HVB at the level");
     expect(systemFilterLabel("grade", "A")).toBeNull();
   });
 });
@@ -137,6 +138,9 @@ describe("criteria on trades", () => {
     prepSetup: null,
     prepSetupId: null,
     traderIds: [],
+    entryTriggerId: null,
+    setupStyleId: null,
+    fibLevelId: null,
   };
 
   /** two closed BTC longs: the first opened with a maker (limit) fill, the second with a taker (market) fill */
@@ -153,12 +157,26 @@ describe("criteria on trades", () => {
   const ids = async (p: Record<string, string>) =>
     (await listTrades(getDb(), accountId, parseFilters(p), { tz: TZ })).rows.map((r) => r.id).sort();
 
+  test("a retired criterion stays on a trade that has it, counts, and can't be ticked on another", async () => {
+    const db = getDb();
+    const [x, y] = await twoTrades();
+    await db.insert(s.tradeJournal).values({ tradeId: x, aTierCriteria: ["sr", "hvb"] }).onConflictDoUpdate({ target: s.tradeJournal.tradeId, set: { aTierCriteria: ["sr", "hvb"] } });
+    const kept = await loadTradeForEdit(db, accountId, x);
+    expect(kept!.system.aTierCriteria).toEqual(["sr", "hvb"]);
+    // a save that only adds Daily EMAs keeps both retired ones (3 = A+)
+    await saveTradeBasic(db, accountId, x, { ...base(), system: { ...kept!.system, aTierCriteria: ["sr", "hvb", "daily_ema"] } }, { system: kept!.system });
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, x) }))!.aTierCriteria).toEqual(["sr", "hvb", "daily_ema"]);
+    // another trade can't get a retired one
+    await saveTradeBasic(db, accountId, y, { ...base(), system: { ...none, aTierCriteria: ["sr", "hvb", "daily_ema"] } });
+    expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, y) }))!.aTierCriteria).toEqual(["daily_ema"]);
+  });
+
   test("saves and loads; order type from the first entry fill; an older client leaves them alone", async () => {
     const db = getDb();
     const [limitTrade, marketTrade] = await twoTrades();
     const sys: SystemFields = {
       ...none,
-      aTierCriteria: ["weekly_ema", "sr", "weekly_ema"],
+      aTierCriteria: ["weekly_ema", "key_level", "weekly_ema"],
       tradeStyle: "mtf",
       entryApproach: "reacting",
       rulesBroken: ["sizing"],
@@ -166,7 +184,7 @@ describe("criteria on trades", () => {
     };
     expect((await saveTradeBasic(db, accountId, limitTrade, { ...base(), system: sys })).ok).toBe(true);
     const loaded = (await loadTradeForEdit(db, accountId, limitTrade))!;
-    expect(loaded.system).toEqual({ ...sys, aTierCriteria: ["sr", "weekly_ema"] }); // list order, no repeats
+    expect(loaded.system).toEqual({ ...sys, aTierCriteria: ["key_level", "weekly_ema"] }); // list order, no repeats
     expect(loaded.detectedOrderType).toBe("limit");
     expect((await loadTradeForEdit(db, accountId, marketTrade))!.detectedOrderType).toBe("market");
     // a save without `system` (an older page) keeps what's stored
@@ -180,7 +198,7 @@ describe("criteria on trades", () => {
     // a: 2R planned (stop 59500, target 61000), criteria, generational; b: 1R planned, no stop answer → auto "has stop"
     await saveTradeBasic(db, accountId, a, {
       ...base({ stopLoss: 59500, takeProfit: 61000 }),
-      system: { ...none, aTierCriteria: ["hvb", "trader"], tradeStyle: "generational" },
+      system: { ...none, aTierCriteria: ["hvb_1h", "trader"], tradeStyle: "generational" },
     });
     await saveTradeBasic(db, accountId, b, {
       ...base({ stopLoss: 59000, takeProfit: 61000 }),
@@ -189,26 +207,26 @@ describe("criteria on trades", () => {
     expect(await ids({ twoR: "yes" })).toEqual([a]);
     expect(await ids({ twoR: "no" })).toEqual([b]);
     expect(await ids({ stopSet: "yes" })).toEqual([a, b].sort());
-    expect(await ids({ crit: "hvb" })).toEqual([a]);
+    expect(await ids({ crit: "hvb_1h" })).toEqual([a]);
     expect(await ids({ style: "generational" })).toEqual([a]);
     expect(await ids({ order: "limit" })).toEqual([a, b].sort()); // a from its maker fill, b your answer
     expect(await ids({ broke: "two_r" })).toEqual([b]);
     expect(await ids({ sizing: "yes" })).toEqual([b]);
-    expect(await ids({ q: "HVBs" })).toEqual([a]);
+    expect(await ids({ q: "1H+ HVB" })).toEqual([a]);
     expect(await ids({ q: "generational" })).toEqual([a]);
     expect(await ids({ q: "2R minimum" })).toEqual([b]);
 
     // overriding the auto value
     await saveTradeBasic(db, accountId, a, {
       ...base({ stopLoss: 59500, takeProfit: 61000 }),
-      system: { ...none, aTierCriteria: ["hvb", "trader"], tradeStyle: "generational", twoROk: false, stopSet: false },
+      system: { ...none, aTierCriteria: ["hvb_1h", "trader"], tradeStyle: "generational", twoROk: false, stopSet: false },
     });
     expect(await ids({ twoR: "no" })).toEqual([a, b].sort());
     expect(await ids({ stopSet: "no" })).toEqual([a]);
 
     const trades = await analyticsTrades(db, accountId);
     const setup = setupBreakdowns(trades, { minN: 1 });
-    expect(setup["a-tier"].buckets.map((x) => [x.key, x.n])).toEqual([["hvb", 1], ["trader", 1]]);
+    expect(setup["a-tier"].buckets.map((x) => [x.key, x.n])).toEqual([["hvb_1h", 1], ["trader", 1]]);
     expect(setup["a-tier-count"].buckets.map((x) => [x.key, x.n])).toEqual([["0", 1], ["2", 1]]);
     expect(setup["order-type"].buckets.map((x) => [x.key, x.n])).toEqual([["limit", 2]]);
     const risk = riskBreakdowns(trades, { minN: 1 }).breakdowns;
@@ -220,6 +238,38 @@ describe("criteria on trades", () => {
       expect(bd.buckets.reduce((n, x) => n + x.n, 0)).toBe(trades.length);
       expect(bd.buckets.reduce((n, x) => n + x.net, 0)).toBeCloseTo(trades.reduce((n, t) => n + t.netPnl, 0), 6);
     }
+  });
+
+  test("entry trigger: saved from the list only; an unknown id keeps what's stored; an older page leaves it; review strips a new retired criterion", async () => {
+    const db = getDb();
+    const [a] = await twoTrades();
+    const triggers = await db.select().from(s.vocabItems).where(eq(s.vocabItems.kind, "entry_trigger"));
+    const t1 = triggers.find((x) => x.label === "1H SFP")!.id;
+    const trader = (await db.select().from(s.vocabItems).where(eq(s.vocabItems.kind, "trader")))[0].id;
+    await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, entryTriggerId: t1 } });
+    const j = async () => (await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!;
+    expect((await j()).entryTriggerId).toBe(t1);
+    // an id that isn't on the Entry triggers list (made up, or another list's) keeps the stored one
+    await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, entryTriggerId: trader } }, { stopLoss: null, takeProfit: null, tpPartials: [], system: { ...none, entryTriggerId: t1 } });
+    expect((await j()).entryTriggerId).toBe(t1);
+    // an older page (no entryTriggerId in either) changes nothing
+    await saveTradeBasic(db, accountId, a, { ...base(), system: { ...none, entryTriggerId: null, tradeStyle: "mtf" } }, { stopLoss: null, takeProfit: null, tpPartials: [], system: { ...none, entryTriggerId: null } });
+    expect(await j()).toMatchObject({ entryTriggerId: t1, tradeStyle: "mtf" });
+    // the review flow: a retired criterion the trade doesn't have is taken out; an unknown trigger keeps the stored one
+    const empty: ReviewFields = {
+      grade: null,
+      strategyId: null,
+      emotionBeforeId: null,
+      emotionAfterId: null,
+      exitReasonId: null,
+      mistakes: [],
+      postNotes: null,
+      rulesFollowed: null,
+      rulesCheck: null,
+    };
+    const loaded = { ...none, tradeStyle: "mtf" as const, entryTriggerId: t1 };
+    await saveTradeReview(db, accountId, a, { ...empty, system: { ...loaded, aTierCriteria: ["sr", "key_level"], entryTriggerId: "nope" } }, { ...empty, system: loaded });
+    expect(await j()).toMatchObject({ aTierCriteria: ["key_level"], entryTriggerId: t1 });
   });
 
   test("review flow writes only the system fields you changed", async () => {
@@ -269,7 +319,7 @@ describe("criteria on trades", () => {
       db,
       accountId,
       a,
-      { ...empty, system: { ...loaded, tradeStyle: "scalp", aTierCriteria: ["hvb", "daily_ema"] } },
+      { ...empty, system: { ...loaded, tradeStyle: "scalp", aTierCriteria: ["hvb_1h", "daily_ema"] } },
       { ...empty, system: loaded },
     );
     // the Edit form, still on what it loaded, changes the stop and adds Weekly EMAs
@@ -283,7 +333,7 @@ describe("criteria on trades", () => {
     expect(res.ok).toBe(true);
     const j = (await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!;
     expect(j.tradeStyle).toBe("scalp");
-    expect(j.aTierCriteria).toEqual(["hvb", "daily_ema", "weekly_ema"]);
+    expect(j.aTierCriteria).toEqual(["hvb_1h", "daily_ema", "weekly_ema"]);
     // removing one keeps the others
     await saveTradeBasic(
       db,
@@ -293,7 +343,7 @@ describe("criteria on trades", () => {
       { stopLoss: 59000, takeProfit: null, tpPartials: [], system: loaded },
     );
     expect((await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!.aTierCriteria).toEqual([
-      "hvb",
+      "hvb_1h",
       "weekly_ema",
     ]);
   });
@@ -306,7 +356,7 @@ describe("criteria on trades", () => {
     // nothing ticked anywhere: nothing is assessed
     expect((await list()).map((r) => r.tier)).toEqual(["unassessed", "unassessed"]);
     // the newer trade gets 3 criteria: the older one (opened before) stays not assessed
-    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["sr", "hvb", "daily_ema"] } });
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["key_level", "hvb_1h", "daily_ema"] } });
     const tierOf = async (id: string) => (await list()).find((r) => r.id === id)!.tier;
     expect(await tierOf(newer)).toBe("a_plus");
     expect(await tierOf(older)).toBe("unassessed");
@@ -336,12 +386,12 @@ describe("criteria on trades", () => {
         (await listTrades(db, accountId, parseFilters({}), { tz: TZ })).rows.map((r) => [r.id, r.tier]),
       );
     // ticking one criterion on the older trade today: the newer, untouched trade stays not assessed
-    await saveTradeBasic(db, accountId, older, { ...base(), system: { ...none, aTierCriteria: ["sr"] } });
+    await saveTradeBasic(db, accountId, older, { ...base(), system: { ...none, aTierCriteria: ["key_level"] } });
     expect(await tiers()).toEqual({ [older]: "not_a", [newer]: "unassessed" });
     const since = (await db.query.settings.findFirst({ where: eq(s.settings.key, `criteria_since:${accountId}`) }))!.value as number;
     expect(since).toBeGreaterThan(Date.now() - 60_000);
     // a later save doesn't move it
-    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["sr", "hvb"] } });
+    await saveTradeBasic(db, accountId, newer, { ...base(), system: { ...none, aTierCriteria: ["key_level", "hvb_1h"] } });
     expect((await db.query.settings.findFirst({ where: eq(s.settings.key, `criteria_since:${accountId}`) }))!.value).toBe(since);
     // had you started before the newer trade opened, it would count as not A tier with nothing ticked
     const newerEntry = (await db.query.trades.findFirst({ where: eq(s.trades.id, newer) }))!.entryTime!;

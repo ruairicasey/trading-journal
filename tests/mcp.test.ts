@@ -195,7 +195,7 @@ describe("journal tools", () => {
     await db.insert(s.tradeJournal).values({ tradeId: a, rationale: "typed in the app", grade: "B" });
     const emotions = await db.select().from(s.vocabItems).where(eq(s.vocabItems.kind, "emotion"));
     const r = await updateTrade(db, "c1", a, {
-      a_tier_criteria: ["hvbs", "Weekly EMAs"],
+      a_tier_criteria: ["1H+ HVB at the level", "Weekly EMAs"],
       trade_type: "htf swing",
       in_prep: true,
       prep_setup: "Long 98k reclaim",
@@ -206,7 +206,7 @@ describe("journal tools", () => {
     expect(r.changed.sort()).toEqual(["a_tier_criteria", "emotion_before", "in_prep", "max_r_reached", "prep_setup", "reviewed", "sizing_followed", "trade_type"].sort());
     const j = (await db.query.tradeJournal.findFirst({ where: eq(s.tradeJournal.tradeId, a) }))!;
     expect(j).toMatchObject({
-      aTierCriteria: ["hvb", "weekly_ema"],
+      aTierCriteria: ["hvb_1h", "weekly_ema"],
       tradeStyle: "htf_swing",
       inPrep: true,
       prepSetup: "Long 98k reclaim",
@@ -432,11 +432,11 @@ describe("nudges", () => {
     const db = getDb();
     await cutBetween();
     const q = await nudgeQuestions(db, b);
-    expect(q.questions.map((x) => x.key)).toEqual(["trade_type", "reacting_or_predicting", "in_prep", "a_tier_criteria", "rationale"]);
+    expect(q.questions.map((x) => x.key)).toEqual(["trade_type", "reacting_or_predicting", "entry_trigger", "trade_style", "fib_level", "in_prep", "a_tier_criteria", "rationale"]);
     expect(q.questions[0].options).toContain("Scalp");
-    expect(q.questions[4].ask_if).toBe("trade_type is Generational");
+    expect(q.questions[7].ask_if).toBe("trade_type is Generational");
     expect(JSON.stringify(q)).not.toMatch(/net_pnl|2950|3000/);
-    await updateTrade(db, "c1", b, { trade_type: "Scalp", reacting_or_predicting: "Reacting", in_prep: false, a_tier_criteria: [] }, true);
+    await updateTrade(db, "c1", b, { trade_type: "Scalp", reacting_or_predicting: "Reacting", entry_trigger: "1H SFP", trade_style: "Momentum", fib_level: "Short 0.236", in_prep: false, a_tier_criteria: [] }, true);
     expect((await nudgeQuestions(db, b)).questions).toEqual([]);
     expect((await tradesToNudge(db, { limit: 5 })).trades).toEqual([]); // journaled: nothing to nudge
   });

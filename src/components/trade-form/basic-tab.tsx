@@ -403,7 +403,7 @@ export function BasicTab({
           value={draft.system}
           onChange={onSystem}
           detectedOrderType={data.detectedOrderType}
-          traders={data.vocab.trader}
+          traders={data.vocab.trader} triggers={data.vocab.entry_trigger} styles={data.vocab.setup_style} fibs={data.vocab.fib_level} storedCriteria={data.system.aTierCriteria}
           entryTime={m?.entryTime ?? t.entryTime}
           since={data.criteriaSince}
           thesisMissing={

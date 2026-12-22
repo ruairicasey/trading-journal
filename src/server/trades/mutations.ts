@@ -5,6 +5,7 @@
 import { and, desc, eq, gte, inArray, isNull, like, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { DB } from "../db/client";
+import { withoutNewRetired } from "../../lib/criteria";
 import { accountIn, type AccountScope } from "../db/queries/scope";
 import * as s from "../db/schema";
 
@@ -63,7 +64,8 @@ export async function duplicateAsPlanned(db: DB, accountId: string, id: string):
       htfTimeframes: journal?.htfTimeframes ?? [],
       tradeType: "planned",
       // your system's setup fields (not the rules, which are judged per trade)
-      aTierCriteria: journal?.aTierCriteria ?? [],
+      // a retired criterion stays on the original only
+      aTierCriteria: withoutNewRetired(journal?.aTierCriteria ?? [], []),
       traderIds: journal?.traderIds ?? [],
       tradeStyle: journal?.tradeStyle ?? null,
       entryApproach: journal?.entryApproach ?? null,
