@@ -5,7 +5,8 @@ import { classifyStopMoves } from "../../../lib/stop-moves";
 import { stopReachedBE } from "../../../lib/breakeven";
 import type { DB } from "../client";
 import * as s from "../schema";
-import { blankExpr, criteriaSince, orderTypeExpr, rExpr } from "./trades";
+import { blankExpr, criteriaSinceFor, orderTypeExpr, rExpr } from "./trades";
+import { accountIn, type AccountScope, valueFor } from "./scope";
 import {
   A_TIER_CRITERIA,
   autoTwoR,
@@ -28,13 +29,14 @@ const strategy = alias(s.vocabItems, "strategy");
  */
 export async function analyticsTrades(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   walletId: string | null = null,
   opts: { light?: boolean } = {},
 ): Promise<AnalyticsTrade[]> {
   const rows = await db
     .select({
       id: t.id,
+      accountId: t.accountId,
       coin: t.coin,
       displayPair: t.displayPair,
       direction: t.direction,
@@ -82,7 +84,7 @@ export async function analyticsTrades(
     .leftJoin(strategy, eq(strategy.id, j.strategyId))
     .where(
       and(
-        eq(t.accountId, accountId),
+        accountIn(t.accountId, accountId),
         ...(walletId ? [eq(t.walletId, walletId)] : []),
         isNull(t.deletedAt),
         sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,
@@ -93,7 +95,7 @@ export async function analyticsTrades(
     )
     .orderBy(asc(t.exitTime));
 
-  const since = await criteriaSince(db, accountId);
+  const since = await criteriaSinceFor(db, accountId);
   const ids = rows.map((r) => r.id);
   type Item = { id: string; label: string };
   const linked = {
@@ -189,7 +191,7 @@ export async function analyticsTrades(
         ...gateCompliance({ rulesFollowed: r.rulesFollowed, processCompliant: r.processCompliant }, missing),
         thesisMissing: missing,
         aTierCriteria: cleanKeys(A_TIER_CRITERIA, r.aTierCriteria),
-        tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
+        tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, valueFor(since, r.accountId, null)),
         rulesBroken: cleanKeys(RULE_BREAKS, r.rulesBroken),
         orderType: r.orderType ?? null,
         twoR: twoROk ?? autoTwoR(plannedRR(r.direction, avgEntry, stopLoss, takeProfit)),

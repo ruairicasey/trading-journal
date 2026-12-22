@@ -23,7 +23,7 @@ const usd = async (page: Page, id: string) => {
   return Math.round(Number((await loc.innerText()).replace(/[^0-9.-]/g, "")) * 100);
 };
 async function pickWallet(page: Page, name: string) {
-  await page.getByTestId("account-switcher").click();
+  await page.getByTestId("wallet-switcher").click();
   await page
     .getByRole("group", { name: "Wallets" })
     .getByRole("menuitem", { name: new RegExp(`^${name}`) })
@@ -74,7 +74,7 @@ test("pick a wallet: every page shows only its trades, and the wallets add up to
     await page.goto("/analytics?period=all");
     await expect(page.getByTestId("wallet-scope")).toHaveText(`Wallet: ${w.label}`);
     await page.goto("/dashboard?period=all");
-    await expect(page.getByTestId("scope-label")).toContainText(`, ${w.label}`);
+    await expect(page.getByTestId("wallet-switcher")).toContainText(w.label);
     per.push({
       net: await usd(page, "kpi-net"),
       bal: await usd(page, "balance-now"),
@@ -141,10 +141,9 @@ test("rename a wallet and move it to another account with its trades, then back"
     expect([Number(moved.w), Number(moved.t)]).toEqual([1, Number(sub.every)]);
 
     // the demo account now has one wallet: no wallet picker
-    await page.getByTestId("account-switcher").click();
-    await expect(page.getByRole("menuitem", { name: "Manage accounts" })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Wallets" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await page.reload();
+    await expect(page.getByTestId("manage-accounts")).toBeVisible();
+    await expect(page.getByTestId("wallet-switcher")).toHaveCount(0);
   } finally {
     // put everything back exactly as it was
     await query("update trades set account_id = ? where wallet_id = ?", [sub.account, sub.id]);

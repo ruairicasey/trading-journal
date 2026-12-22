@@ -3,16 +3,16 @@
  * Trades count in the period by exit time; the floor keeps only trades opened on/after the journal start.
  */
 import type { DashParams } from "./dashboard-params";
-import { clampStart, journalFloor, SINCE_START } from "./journal-start";
+import { clampStart, type Floor, hasJournalStart, journalFloor, SINCE_START } from "./journal-start";
 import { dayBoundsLocal, periodRange, PERIODS, type Period } from "./periods";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function resolveView(sp: SP, now: number, tz: string, journalStart: number | null) {
+export function resolveView(sp: SP, now: number, tz: string, journalStart: Floor) {
   // with a journal start, the default view is "Since start"; All time still looks further back
-  const defaultPeriod = journalStart !== null ? SINCE_START : "all";
+  const defaultPeriod = hasJournalStart(journalStart) ? SINCE_START : "all";
   const rawPeriod = one(sp.period) ?? defaultPeriod;
   const from = one(sp.from);
   const to = one(sp.to);

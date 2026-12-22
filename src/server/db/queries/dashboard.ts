@@ -7,12 +7,13 @@ import { limitsSet, type LimitScope } from "../../../lib/analytics/limits";
 import { goalsSet, type GoalTrade, type Goals } from "../../../lib/analytics/goals";
 import { fromFloor } from "../../../lib/journal-start";
 import { analyticsTrades } from "./analytics";
+import { accountIn, type AccountScope } from "./scope";
 
 /** null = every wallet on the account (and its manual trades); otherwise just that wallet's trades */
 export type WalletScope = string | null;
 
-const live = (accountId: string, walletId: WalletScope = null) => [
-  eq(s.trades.accountId, accountId),
+const live = (accountId: AccountScope, walletId: WalletScope = null) => [
+  accountIn(s.trades.accountId, accountId),
   ...(walletId ? [eq(s.trades.walletId, walletId)] : []),
   isNull(s.trades.deletedAt),
   sql`coalesce(json_extract(${s.trades.flags}, '$.superseded'), 0) = 0`,
@@ -21,12 +22,13 @@ const live = (accountId: string, walletId: WalletScope = null) => [
 /** All closed trades for the account (stats are computed in JS; hundreds to low thousands of rows). */
 export async function closedTrades(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   walletId: WalletScope = null,
 ): Promise<ClosedTrade[]> {
   const rows = await db
     .select({
       id: s.trades.id,
+      accountId: s.trades.accountId,
       displayPair: s.trades.displayPair,
       direction: s.trades.direction,
       netPnl: s.trades.netPnl,
@@ -140,10 +142,11 @@ export async function balanceInputs(
   return { excluded, excludedIds, flows: foldOwnTransfers(ledger.map((l) => ({ ...l, exchange: exchangeOf.get(l.walletId) }))), cash };
 }
 
-export async function openTrades(db: DB, accountId: string, walletId: WalletScope = null) {
+export async function openTrades(db: DB, accountId: AccountScope, walletId: WalletScope = null) {
   return db
     .select({
       id: s.trades.id,
+      accountId: s.trades.accountId,
       coin: s.trades.coin,
       displayPair: s.trades.displayPair,
       direction: s.trades.direction,

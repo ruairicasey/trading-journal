@@ -1,7 +1,8 @@
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { getConfig } from "@/server/config";
-import { getActiveScope } from "@/server/db/queries/settings";
+import { COMBINED, getActiveScope } from "@/server/db/queries/settings";
+import { AccountBoxes } from "@/components/shell/account-boxes";
 import { getSyncStatus } from "@/server/db/queries/sync";
 import { SyncSlot } from "@/components/shell/sync-slot";
 import { SyncProvider } from "@/components/sync/sync-status";
@@ -15,7 +16,7 @@ import { getSetting } from "@/server/db/queries/settings";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [{ accounts, active, wallets, wallet }, syncStatus, tz, privacyDefault] = await Promise.all([
+  const [{ accounts, active, combined, wallets, wallet }, syncStatus, tz, privacyDefault] = await Promise.all([
     getActiveScope(),
     getSyncStatus(),
     getSetting("timezone", getConfig().timezone),
@@ -27,7 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <SidebarProvider style={{ "--sidebar-width": "14.5rem" } as React.CSSProperties}>
         <AppSidebar
           accounts={accounts.map((a) => ({ id: a.id, name: a.name, type: a.type }))}
-          activeId={active?.id ?? null}
+          activeId={combined ? COMBINED : (active?.id ?? null)}
           wallets={wallets}
           walletId={wallet?.id ?? null}
           walletLabel={wallet?.label ?? null}
@@ -57,6 +58,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="flex-1" />
             <SyncSlot where="topbar" />
           </header>
+          {/* phones: the account boxes stay in view, one tap to switch (the sidebar is behind the menu button) */}
+          <div className="px-4 pb-1 md:hidden">
+            <AccountBoxes
+              accounts={accounts.map((a) => ({ id: a.id, name: a.name, type: a.type }))}
+              current={combined ? COMBINED : (active?.id ?? null)}
+              variant="phone"
+            />
+          </div>
           <div className="flex-1 px-4 pt-2 pb-8 md:px-10 md:pt-7 md:pb-12">{children}</div>
         </SidebarInset>
         <CommandPalette tz={tz} />

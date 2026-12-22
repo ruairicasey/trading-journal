@@ -20,7 +20,8 @@ import {
 import { InsightsList } from "@/components/analytics/insights-list";
 import { insights, INSIGHT_RULES } from "@/lib/analytics/insights";
 import { scores } from "@/lib/analytics/scores";
-import { computeRisk } from "@/lib/risk";
+import { computeRisk, computeRiskCombined } from "@/lib/risk";
+import { riskParts } from "@/server/db/queries/combined";
 import { RiskCard } from "@/components/analytics/risk-card";
 import { DrawdownCard } from "@/components/dashboard/drawdown-card";
 import { drawdownStats, sliceUnderwater, underwaterSeries } from "@/lib/drawdown";
@@ -51,14 +52,15 @@ const SECTIONS = [
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { active, walletId } = await getActiveScope();
-  if (!active)
+  const scope = await getActiveScope();
+  const { active, walletId, ids, combined } = scope;
+  if (!ids)
     return <EmptyState icon={BarChart3} title="No account" body="Create an account in Settings first." />;
   const tz = await getSetting("timezone", getConfig().timezone);
   const hidden = await getSetting<string[]>("analytics_hidden", []);
   const now = Date.now();
 
-  const view = resolveView(sp, now, tz, active.journalStart);
+  const view = resolveView(sp, now, tz, scope.journalStart);
   const { defaultPeriod, start, end, floor } = view;
   const unit = view.params.unit;
   const rawSection = one(sp.section);
@@ -73,17 +75,20 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     ...view.params,
     section: section === "setup" ? undefined : section,
   };
-  const all = fromFloor(await analyticsTrades(getDb(), active.id, walletId), floor);
-  const limits = section === "insights" ? await riskScope(getDb(), active) : null;
+  const all = fromFloor(await analyticsTrades(getDb(), ids, walletId), floor);
+  // risk rules are per account: Combined judges no limits
+  const limits = section === "insights" && active && !combined ? await riskScope(getDb(), active) : null;
   // Risk & execution opens with the risk-adjusted card (daily returns need the plain closed trades and the balance)
   const risk =
     section === "risk"
       ? await Promise.all([
-          closedTrades(getDb(), active.id, walletId),
-          balanceInputs(getDb(), active.id, walletId),
-        ]).then(([closedAll, bal]) => {
+          closedTrades(getDb(), ids, walletId),
+          combined || !active ? Promise.resolve(null) : balanceInputs(getDb(), active.id, walletId),
+          combined ? riskParts(getDb(), scope.accounts, floor, start) : Promise.resolve(null),
+        ]).then(([closedAll, bal, parts]) => {
           const closed = fromFloor(closedAll, floor);
-          const startBal = walletId ? 0 : active.startingBalance;
+          // Combined: no single balance; drawdown in $ and R from $0, the % figures from each account's own returns
+          const startBal = walletId || !active || combined ? 0 : active.startingBalance;
           const base = baseAtFloor(closedAll, floor, startBal);
           // drawdown: over all history in view (the running peak includes earlier trades), shown for the period
           const underwater = underwaterSeries(
@@ -91,7 +96,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             startBal > 0 ? base : startBal,
           );
           return {
-            metrics: computeRisk(closed, bal, base, { from: start, to: end, tz, now }),
+            metrics: parts
+              ? computeRiskCombined(parts, { from: start, to: end, tz, now })
+              : computeRisk(closed, bal, base, { from: start, to: end, tz, now }),
             dd: drawdownStats(underwater, { from: start, to: end, now }),
             ddPoints: sliceUnderwater(underwater, start),
           };
@@ -246,7 +253,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             params={params}
             base="/analytics"
             defaultPeriod={defaultPeriod}
-            hasStart={active.journalStart !== null}
+            hasStart={scope.hasStart}
           />
           {section !== "insights" && <CustomizeWidgets widgets={widgets} hidden={hidden} />}
         </div>

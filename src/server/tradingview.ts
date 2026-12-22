@@ -5,6 +5,7 @@
  * size and checks the bytes are an image, so the link can't be used to make the server fetch anything else.
  */
 import type { DB } from "./db/client";
+import type { AccountScope } from "./db/queries/scope";
 import { addScreenshot, MAX_BYTES, pngSize, ScreenshotError } from "./screenshots";
 import type { BlobStorage } from "./storage";
 
@@ -74,7 +75,7 @@ export async function fetchSnapshot(id: string, fetchImpl: typeof fetch = fetch)
 export async function importSnapshot(
   db: DB,
   storage: BlobStorage,
-  input: { accountId: string; tradeId: string; link: string },
+  input: { accountId: AccountScope; tradeId: string; link: string },
   fetchImpl: (id: string) => Promise<Uint8Array> = (id) => fetchSnapshot(id),
 ) {
   const id = parseSnapshotLink(input.link);

@@ -43,8 +43,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { active, walletId } = await getActiveScope();
-  if (!active)
+  const scope = await getActiveScope();
+  const { active, walletId, ids, combined } = scope;
+  if (!ids)
     return (
       <EmptyState icon={LayoutDashboard} title="No account" body="Create an account in Settings first." />
     );
@@ -85,22 +86,24 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     start = periodRange(period as Period, now, tz).from;
   }
 
-  // the starting balance is the whole account's: one wallet on its own starts from $0 (realised P&L only)
-  const startBal = walletId ? 0 : active.startingBalance;
+  // the starting balance is the whole account's: one wallet on its own starts from $0 (realised P&L only).
+  // Combined has no single balance: its $ curve is realised P&L from $0 (balances are never added together)
+  const startBal = combined || walletId || !active ? 0 : active.startingBalance;
   const db = getDb();
   const [allTrades, open, bal, richAll, prepToday] = await Promise.all([
-    closedTrades(db, active.id, walletId),
-    openTrades(db, active.id, walletId),
-    balanceInputs(db, active.id, walletId),
-    analyticsTrades(db, active.id, walletId, { light: true }),
+    closedTrades(db, ids, walletId),
+    openTrades(db, ids, walletId),
+    combined ? Promise.resolve(null) : balanceInputs(db, ids as string, walletId),
+    analyticsTrades(db, ids, walletId, { light: true }),
     prepStatus(db, localDateKey(Date.now(), tz)),
   ]);
   // journal start: views hide trades opened before it unless the period is All time (src/lib/journal-start.ts)
-  const floor = journalFloor(active.journalStart, period);
+  const floor = journalFloor(scope.journalStart, period);
   start = clampStart(start, floor);
   const all = fromFloor(allTrades, floor);
   // without a ledger the curve is rebuilt from trades: start it at the real balance at the floor
-  const base = baseAtFloor(allTrades, floor, startBal);
+  // Combined has no balance to start from: its curve is the view's realised P&L from $0 (hidden trades left out)
+  const base = combined ? 0 : baseAtFloor(allTrades, floor, startBal);
   const rich = fromFloor(richAll, floor);
   if (allTrades.length === 0 && open.length === 0) {
     return (
@@ -142,15 +145,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     score = weekScore(all, week, tz);
   }
   const [missing, note] = await Promise.all([
-    missingCounts(db, active.id, week.start, week.end, walletId, floor),
-    weeklyNote(db, active.id, week.start, week.end),
+    missingCounts(db, ids, week.start, week.end, walletId, floor),
+    weeklyNote(db, ids, week.start, week.end),
   ]);
   const richInRange = rich.filter(
     (t) => (start === null || t.exitTime >= start) && (end === null || t.exitTime < end),
   );
   // today against the account's risk rules (whatever period is shown)
   // rules are per account: judged over the whole account's trades, whatever wallet is picked
-  const limits = await riskScope(db, active);
+  // Combined: risk rules and goals are per account, so they show on each account's own dashboard only
+  const limits = active && !combined ? await riskScope(db, active) : null;
   const today = limits
     ? todayLimits(
         limits.context!,
@@ -161,7 +165,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )
     : null;
   // this month against the account's goals (whatever period is shown; whole account, from the journal start)
-  const goalData = await goalScope(db, active);
+  const goalData = active && !combined ? await goalScope(db, active) : null;
   const goals = goalData
     ? monthGoals(goalData.closed, goalData.openEntries, tz, goalData.goals, now, goalData.floor)
     : null;
@@ -213,7 +217,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         ? params.to
           ? `Balance${on}`
           : "Account balance"
-        : walletId
+        : walletId || combined
           ? `Realised P&L from $0${on}`
           : `Realised equity${on}`;
   const heroValue = lastPoint ? (unit === "r" ? fmtR(lastPoint.cumR) : fmtUsd(lastPoint.equity)) : null;
@@ -231,7 +235,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             Today&apos;s prep <StatusPill status={prepToday ?? "not_started"} />
           </Link>
         </div>
-        <DashboardControls params={params} hasStart={active.journalStart !== null} />
+        <DashboardControls params={params} hasStart={scope.hasStart} />
       </header>
 
       {/* hero: where the account stands, then the curve */}
@@ -283,7 +287,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   ? `. Not counted until its balance matches Lighter: ${bal.excluded.join(", ")}`
                   : ""
               }`
-            ) : walletId ? (
+            ) : combined ? (
+              "Every account's realised P&L added from $0 (each account's balance stays its own; returns on the Analytics risk card)"
+            ) : walletId || !active ? (
               "This wallet's realised P&L from $0 (the starting balance is the whole account's)"
             ) : (
               <>
@@ -307,7 +313,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             nextHref={dashHref(params, { month: shift(1) })}
           />
           <WeeklyCard
-            allTime={floor === null && active.journalStart !== null}
+            allTime={floor === null && scope.hasStart}
             week={week}
             score={score}
             missing={missing}
@@ -338,7 +344,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     { ...params, month: undefined, week: undefined },
                     { section: "insights" },
                     "/analytics",
-                    active.journalStart !== null ? SINCE_START : "all", // Analytics' own default, so All time survives
+                    scope.hasStart ? SINCE_START : "all", // Analytics' own default, so All time survives
                   )}
                   className="link text-sm"
                 >

@@ -5,8 +5,16 @@ import { getConfig } from "@/server/config";
 import { getActiveScope, getSetting } from "@/server/db/queries/settings";
 
 /** Add a trade by hand: the essentials here, then the full Edit form for the rest of the journal. */
-export default async function NewTradePage() {
-  const { active, walletId } = await getActiveScope();
+export default async function NewTradePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const { active: current, walletId, combined, accounts } = await getActiveScope();
+  // Combined: you pick the account the trade goes into (the first one until you do)
+  const want = Array.isArray(sp.account) ? sp.account[0] : sp.account;
+  const active = combined ? (accounts.find((a) => a.id === want) ?? accounts[0] ?? null) : current;
   if (!active) notFound();
   const tz = await getSetting("timezone", getConfig().timezone);
   return (
@@ -24,8 +32,26 @@ export default async function NewTradePage() {
               " Manual trades belong to no wallet, so with one wallet picked they show under All wallets."}
           </p>
         </div>
+        {combined && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Account" data-testid="new-trade-account">
+            {accounts.map((a) => (
+              <Link
+                key={a.id}
+                href={`/trades/new?account=${encodeURIComponent(a.id)}`}
+                aria-current={a.id === active.id ? "true" : undefined}
+                className={
+                  a.id === active.id
+                    ? "bg-ink rounded-[9px] px-3 py-1.5 text-sm font-medium text-white"
+                    : "bg-subtle hover:bg-hover text-ink rounded-[9px] px-3 py-1.5 text-sm"
+                }
+              >
+                {a.name}
+              </Link>
+            ))}
+          </div>
+        )}
       </header>
-      <ManualTradeForm tz={tz} accountId={active.id} cfd={active.type !== "crypto"} />
+      <ManualTradeForm key={active.id} tz={tz} accountId={active.id} cfd={active.type !== "crypto"} />
     </div>
   );
 }

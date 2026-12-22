@@ -24,14 +24,15 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export default async function PlaybookPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { active, walletId } = await getActiveScope();
-  if (!active)
+  const scope = await getActiveScope();
+  const { walletId, ids } = scope;
+  if (!ids)
     return <EmptyState icon={BookOpen} title="No account" body="Create an account in Settings first." />;
   const tz = await getSetting("timezone", getConfig().timezone);
-  const view = resolveView(sp, Date.now(), tz, active.journalStart);
+  const view = resolveView(sp, Date.now(), tz, scope.journalStart);
   const db = getDb();
   const [all, strategies] = await Promise.all([
-    analyticsTrades(db, active.id, walletId, { light: true }),
+    analyticsTrades(db, ids, walletId, { light: true }),
     listStrategies(db),
   ]);
   const days = wholeDays(view, tz);
@@ -56,7 +57,7 @@ export default async function PlaybookPage({ searchParams }: { searchParams: Pro
           base="/playbook"
           defaultPeriod={view.defaultPeriod}
           showUnit={false}
-          hasStart={active.journalStart !== null}
+          hasStart={scope.hasStart}
         />
       </div>
 

@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/shell/empty-state";
 import { ReviewFlow } from "@/components/review/review-flow";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { getActiveScope, getSetting } from "@/server/db/queries/settings";
+import { getActiveScope, writeAccount, getSetting } from "@/server/db/queries/settings";
 import { matchingTradeIds } from "@/server/db/queries/trades";
 import { loadTradeForEdit } from "@/server/trades/journal";
 import { parseFilters, reviewHref, tradesHref, type TradeFilters } from "@/server/trades/filters";
@@ -30,8 +30,8 @@ export default async function ReviewPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const raw = await searchParams;
-  const { active, walletId } = await getActiveScope();
-  if (!active)
+  const { ids: accounts, walletId, journalStart } = await getActiveScope();
+  if (!accounts)
     return (
       <EmptyState icon={ClipboardCheck} title="No account" body="Create an account in Settings first." />
     );
@@ -46,9 +46,9 @@ export default async function ReviewPage({
     (
       await matchingTradeIds(
         db,
-        active.id,
+        accounts,
         { ...f, tab: "closed", missing: "review", page: 1 },
-        { tz, now, walletId, limit: 100_000, journalStart: active.journalStart },
+        { tz, now, walletId, limit: 100_000, journalStart },
       )
     ).reverse();
 
@@ -79,7 +79,9 @@ export default async function ReviewPage({
             ? `Closed trades, ${periodPhrase({ period: filters.period })}`
             : "Closed trades";
 
-  const first = ids.length ? await loadTradeForEdit(db, active.id, ids[0]) : null;
+  // the first trade loads with its own account (Combined) or the active one
+  const firstAccount = ids.length ? await writeAccount(ids[0]) : null;
+  const first = firstAccount ? await loadTradeForEdit(db, firstAccount, ids[0]) : null;
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-7">

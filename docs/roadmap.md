@@ -195,3 +195,12 @@ stop distance checks, anything for on-chain trades.
   a year and are rolling: middleware renews the cookie at most once a day on a visit. Production still fails closed,
   failures are rate-limited per IP, and the Claude connector's OAuth flow is unchanged. Adding a passkey once one exists
   needs a sign-in from the last ten minutes. `AUTH_SESSION_EPOCH` signs every device out.
+
+- ~~Combined account view~~ **done**: the sidebar's account picker is now always-visible boxes (Combined, then each
+  account), one click to switch, also on phones under the top bar. Combined shows every live account together on the
+  trades list, dashboard, analytics, reports, review, playbook, prep and exports, each trade labelled with its account
+  and judged by its own account's journal start and criteria start. Money: trade counts, win rate, R and $ P&L are
+  pooled; there's no combined balance (the $ curve is realised P&L from $0), and the % figures (return, Sharpe, drawdown)
+  average each account's own daily % return with equal weight, so a large prop balance never swamps a small personal
+  one. Risk rules and monthly goals stay per account (hidden in Combined). Writes from Combined go to the trade's own
+  account; a new note goes to the first account; Add trade asks which account.

@@ -215,3 +215,67 @@ export function computeRisk(
   const inRange = all.filter((t) => (o.from === null || t.exitTime >= o.from) && t.exitTime < to);
   return { ...riskMetrics(days, inRange), basis: bal ? "balance" : "trades", ...(bal?.excluded?.length ? { excluded: bal.excluded } : {}) };
 }
+
+/**
+ * Combined (several accounts): each account's daily % return on ITS OWN balance, then the plain average of the
+ * accounts that had capital that day (an equal-weight portfolio of the accounts). So a $100K prop account and a small
+ * personal one count the same: dollar balances are never added together into one % base. Capital and P&L per day
+ * are sums, kept only for reference.
+ */
+export function combineDailyReturns(lists: DayReturn[][]): DayReturn[] {
+  const by = new Map<string, { rs: number[]; capital: number; pnl: number }>();
+  for (const days of lists)
+    for (const d of days) {
+      const e = by.get(d.date) ?? { rs: [], capital: 0, pnl: 0 };
+      e.rs.push(d.r);
+      e.capital += d.capital;
+      e.pnl += d.pnl;
+      by.set(d.date, e);
+    }
+  return [...by.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, e]) => ({ date, capital: e.capital, pnl: e.pnl, r: e.rs.reduce((a, x) => a + x, 0) / e.rs.length }));
+}
+
+export type RiskPart = {
+  /** the account's closed trades in view (its journal start applied) */
+  all: ClosedTrade[];
+  bal: { flows: { t: number; usd: number }[]; cash: { t: number; usd: number }[]; excluded?: string[] } | null;
+  startingBalance: number;
+  /** this account's own range start (the period start raised to ITS journal start); undefined = the shared one */
+  from?: number | null;
+  /** the account's name, to say when it has no capital to measure returns against */
+  name?: string;
+};
+
+/**
+ * Risk metrics for the Combined view: returns from combineDailyReturns() over each account's own balance (ledger, or
+ * starting balance + realised P&L), trade stats (expectancy, payoff, SQN) over every account's trades pooled.
+ */
+export function computeRiskCombined(
+  parts: RiskPart[],
+  o: { from: number | null; to: number | null; tz: string; now: number },
+): RiskMetrics & { basis: "combined"; excluded?: string[]; noCapital?: string[] } {
+  const to = Math.min(o.to ?? o.now, o.now);
+  const fromOf = (p: RiskPart) => (p.from === undefined ? o.from : p.from);
+  const perAccount = parts.map((p) =>
+    dailyReturns(p.bal ? balanceSteps(p.bal.flows, p.bal.cash) : stepsFromTrades(p.all, p.startingBalance), {
+      from: fromOf(p),
+      to,
+      tz: o.tz,
+    }),
+  );
+  const days = combineDailyReturns(perAccount);
+  const pooled = parts.flatMap((p) =>
+    p.all.filter((t) => (fromOf(p) === null || t.exitTime >= fromOf(p)!) && t.exitTime < to),
+  );
+  const excluded = parts.flatMap((p) => p.bal?.excluded ?? []);
+  // an account with trades but no capital (no ledger, no starting balance) can't give a % return: say so
+  const noCapital = parts.filter((p, i) => p.name && p.all.length && !perAccount[i].length).map((p) => p.name!);
+  return {
+    ...riskMetrics(days, pooled),
+    basis: "combined",
+    ...(excluded.length ? { excluded } : {}),
+    ...(noCapital.length ? { noCapital } : {}),
+  };
+}

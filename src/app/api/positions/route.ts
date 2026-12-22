@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
+import { accountIn, scopeIds } from "@/server/db/queries/scope";
 import { getActiveScope } from "@/server/db/queries/settings";
 import * as s from "@/server/db/schema";
 import { getHlClient } from "@/server/hyperliquid";
@@ -25,16 +26,16 @@ const cache = (g.__posCache ??= new Map());
 
 export async function GET() {
   if (getConfig().isDemo) return NextResponse.json({ live: false, reason: "Demo data: no live positions", positions: [] });
-  const { active, walletId } = await getActiveScope();
-  if (!active) return NextResponse.json({ live: false, reason: "No account", positions: [] });
-  const key = `${active.id}|${walletId ?? "all"}`;
+  const { ids, walletId } = await getActiveScope();
+  if (!ids) return NextResponse.json({ live: false, reason: "No account", positions: [] });
+  const key = `${scopeIds(ids).join(",")}|${walletId ?? "all"}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return NextResponse.json(hit.body);
 
   const wallets = await getDb()
     .select()
     .from(s.wallets)
-    .where(and(eq(s.wallets.accountId, active.id), eq(s.wallets.enabled, true), ...(walletId ? [eq(s.wallets.id, walletId)] : [])));
+    .where(and(accountIn(s.wallets.accountId, ids), eq(s.wallets.enabled, true), ...(walletId ? [eq(s.wallets.id, walletId)] : [])));
   if (!wallets.length) return NextResponse.json({ live: false, reason: "No wallet", positions: [] });
   try {
     const { positions, missing } = await loadLivePositions(wallets, { hl: getHlClient(), lighter: getLighterClient() });

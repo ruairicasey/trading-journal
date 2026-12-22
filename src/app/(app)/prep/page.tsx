@@ -27,13 +27,13 @@ export default async function PrepPage({ searchParams }: { searchParams: Promise
   const raw = Array.isArray(sp.date) ? sp.date[0] : sp.date;
   const date = isDate(raw) ? raw : today;
   const db = getDb();
-  const { active, walletId } = await getActiveScope();
+  const { ids, walletId } = await getActiveScope();
   const bounds = dayBoundsLocal(date, tz);
   const [entry, prev, list, dayTrades, open] = await Promise.all([
     getPrep(db, date),
     previousPrep(db, date),
     listPrep(db),
-    active && bounds ? tradesOnDay(db, active.id, bounds.start, bounds.end, walletId) : Promise.resolve([]),
+    ids && bounds ? tradesOnDay(db, ids, bounds.start, bounds.end, walletId) : Promise.resolve([]),
     openTradesForPrep(db),
   ]);
   // linking is for trades open now: those opened by the end of the day you're looking at

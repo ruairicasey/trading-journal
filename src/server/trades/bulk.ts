@@ -5,6 +5,7 @@
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
+import { accountIn, type AccountScope } from "../db/queries/scope";
 import * as s from "../db/schema";
 import { GRADES } from "../../lib/enums";
 
@@ -14,7 +15,7 @@ type Grade = (typeof GRADES)[number];
 export class BulkError extends Error {}
 
 /** The ids that belong to this account and aren't deleted (or, for restore, are deleted). */
-async function owned(db: Pick<DB, "select">, accountId: string, ids: string[], deleted = false) {
+async function owned(db: Pick<DB, "select">, accountId: AccountScope, ids: string[], deleted = false) {
   const uniq = [...new Set(ids)];
   if (!uniq.length) return [];
   if (uniq.length > BULK_MAX) throw new BulkError(`Select up to ${BULK_MAX} trades at a time.`);
@@ -23,7 +24,7 @@ async function owned(db: Pick<DB, "select">, accountId: string, ids: string[], d
     .from(s.trades)
     .where(
       and(
-        eq(s.trades.accountId, accountId),
+        accountIn(s.trades.accountId, accountId),
         inArray(s.trades.id, uniq),
         deleted ? sql`${s.trades.deletedAt} is not null` : isNull(s.trades.deletedAt),
       ),
@@ -35,7 +36,7 @@ async function owned(db: Pick<DB, "select">, accountId: string, ids: string[], d
  * One multi-row upsert (not a statement per trade): a few round trips to Turso however many trades are selected.
  * Only the chosen field (and updated_at) is written on trades that already have a journal row.
  */
-async function setJournal(db: DB, accountId: string, ids: string[], set: { grade?: Grade | null; strategyId?: string | null }) {
+async function setJournal(db: DB, accountId: AccountScope, ids: string[], set: { grade?: Grade | null; strategyId?: string | null }) {
   return db.transaction(async (tx) => {
     const mine = await owned(tx, accountId, ids);
     if (!mine.length) return 0;
@@ -50,12 +51,12 @@ async function setJournal(db: DB, accountId: string, ids: string[], set: { grade
   });
 }
 
-export async function bulkSetGrade(db: DB, accountId: string, ids: string[], grade: Grade | null) {
+export async function bulkSetGrade(db: DB, accountId: AccountScope, ids: string[], grade: Grade | null) {
   if (grade !== null && !GRADES.includes(grade)) throw new BulkError("Unknown grade.");
   return setJournal(db, accountId, ids, { grade });
 }
 
-export async function bulkSetStrategy(db: DB, accountId: string, ids: string[], strategyId: string | null) {
+export async function bulkSetStrategy(db: DB, accountId: AccountScope, ids: string[], strategyId: string | null) {
   if (strategyId !== null) {
     const item = await db.query.vocabItems.findFirst({ where: and(eq(s.vocabItems.id, strategyId), eq(s.vocabItems.kind, "strategy"), eq(s.vocabItems.archived, false)) });
     if (!item) throw new BulkError("That strategy no longer exists.");
@@ -64,7 +65,7 @@ export async function bulkSetStrategy(db: DB, accountId: string, ids: string[], 
 }
 
 /** Adds the tag (reusing an existing one case-insensitively); trades that already have it are unchanged. */
-export async function bulkAddTag(db: DB, accountId: string, ids: string[], name: string) {
+export async function bulkAddTag(db: DB, accountId: AccountScope, ids: string[], name: string) {
   const tag = name.trim().replace(/^#/, "");
   if (!tag || tag.length > 40) throw new BulkError("A tag is 1–40 characters.");
   return db.transaction(async (tx) => {
@@ -82,7 +83,7 @@ export async function bulkAddTag(db: DB, accountId: string, ids: string[], name:
 }
 
 /** Soft delete (a re-sync never brings them back); returns the ids deleted, for Undo. */
-export async function bulkSoftDelete(db: DB, accountId: string, ids: string[], now = Date.now()) {
+export async function bulkSoftDelete(db: DB, accountId: AccountScope, ids: string[], now = Date.now()) {
   return db.transaction(async (tx) => {
     const mine = await owned(tx, accountId, ids);
     if (mine.length) await tx.update(s.trades).set({ deletedAt: now }).where(inArray(s.trades.id, mine));
@@ -90,7 +91,7 @@ export async function bulkSoftDelete(db: DB, accountId: string, ids: string[], n
   });
 }
 
-export async function bulkRestore(db: DB, accountId: string, ids: string[]) {
+export async function bulkRestore(db: DB, accountId: AccountScope, ids: string[]) {
   return db.transaction(async (tx) => {
     const mine = await owned(tx, accountId, ids, true);
     if (mine.length) await tx.update(s.trades).set({ deletedAt: null }).where(inArray(s.trades.id, mine));

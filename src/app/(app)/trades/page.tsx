@@ -44,15 +44,16 @@ export default async function TradesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const filters = parseFilters(await searchParams);
-  const { active, wallets, walletId } = await getActiveScope();
-  if (!active)
+  const scope = await getActiveScope();
+  const { wallets, walletId, ids, combined } = scope;
+  if (!ids)
     return <EmptyState icon={ListOrdered} title="No account" body="Create an account in Settings first." />;
 
   const db = getDb();
   const [tz, sessions, options, savedFilters] = await Promise.all([
     getSetting("timezone", getConfig().timezone),
     getSessions(),
-    filterOptions(db, active.id, walletId),
+    filterOptions(db, ids, walletId),
     listSavedFilters(db),
   ]);
   // the current filters as plain strings (no page): what "save filter" stores and "select all matching" re-runs
@@ -69,13 +70,13 @@ export default async function TradesPage({
   }));
   const isNotes = filters.tab === "notes";
   const [trades, notesCount, notes] = await Promise.all([
-    listTrades(db, active.id, isNotes ? { ...filters, page: 1 } : filters, {
+    listTrades(db, ids, isNotes ? { ...filters, page: 1 } : filters, {
       tz,
       walletId,
-      journalStart: active.journalStart,
+      journalStart: scope.journalStart,
     }),
-    countNotes(db, active.id, filters.q),
-    isNotes ? listNotes(db, active.id, filters) : Promise.resolve(null),
+    countNotes(db, ids, filters.q),
+    isNotes ? listNotes(db, ids, filters) : Promise.resolve(null),
   ]);
   const counts = { ...trades.counts, notes: notesCount };
   const total = isNotes ? notes!.total : trades.total;
@@ -102,16 +103,26 @@ export default async function TradesPage({
   };
   const pills = FILTER_KEYS.filter((k) => filters[k] !== undefined);
   // the journal start hides older trades unless the filter asks for All time
-  const floor = journalFloor(active.journalStart, filters.period ?? SINCE_START);
-  const floorLabel =
+  const floor = journalFloor(scope.journalStart, filters.period ?? SINCE_START);
+  // Combined: one date when every account starts on the same day, else the earliest (each keeps its own)
+  const floorAt =
     floor === null
+      ? null
+      : typeof floor === "number"
+        ? floor
+        : (() => {
+            const vs = Object.values(floor).filter((v): v is number => v !== null);
+            return vs.length ? Math.min(...vs) : null;
+          })();
+  const floorLabel =
+    floorAt === null
       ? null
       : new Intl.DateTimeFormat("en-AU", {
           timeZone: tz,
           day: "numeric",
           month: "short",
           year: "numeric",
-        }).format(floor);
+        }).format(floorAt);
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-6">
@@ -130,7 +141,7 @@ export default async function TradesPage({
                 Add trade
               </Link>
               <a
-                href={`/api/export/trades.csv?period=${filters.period ?? (active.journalStart !== null ? SINCE_START : "all")}`}
+                href={`/api/export/trades.csv?period=${filters.period ?? (scope.hasStart ? SINCE_START : "all")}`}
                 className="bg-subtle hover:bg-hover text-ink rounded-[9px] px-3.5 py-2 text-sm"
                 data-testid="trades-export"
                 title="CSV of the trades that closed in this period (the same file as Reports)"
@@ -248,6 +259,7 @@ export default async function TradesPage({
           walletLabels={
             wallets.length > 1 ? Object.fromEntries(wallets.map((w) => [w.id, w.label])) : undefined
           }
+          accountLabels={combined ? scope.accountNames : undefined}
           bulk={{ total: trades.total, params, strategies: options.strategies }}
           terms={parseSearch(filters.q)}
         />

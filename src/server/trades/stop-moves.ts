@@ -5,6 +5,7 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
+import { accountIn, type AccountScope } from "../db/queries/scope";
 import * as s from "../db/schema";
 
 // time inputs have minute precision, so a move within a minute of the entry or exit is still accepted
@@ -29,8 +30,8 @@ async function listMoves(db: DB, tradeId: string): Promise<StopMoveRow[]> {
 }
 
 /** The trade, if it belongs to the account and isn't deleted. */
-async function ownTrade(db: DB, accountId: string, tradeId: string) {
-  return db.query.trades.findFirst({ where: and(eq(s.trades.id, tradeId), eq(s.trades.accountId, accountId), isNull(s.trades.deletedAt)) });
+async function ownTrade(db: DB, accountId: AccountScope, tradeId: string) {
+  return db.query.trades.findFirst({ where: and(eq(s.trades.id, tradeId), accountIn(s.trades.accountId, accountId), isNull(s.trades.deletedAt)) });
 }
 
 function checkTime(trade: NonNullable<Awaited<ReturnType<typeof ownTrade>>>, time: number): string | null {
@@ -40,7 +41,7 @@ function checkTime(trade: NonNullable<Awaited<ReturnType<typeof ownTrade>>>, tim
   return null;
 }
 
-export async function addStopMove(db: DB, accountId: string, tradeId: string, raw: unknown): Promise<StopMoveResult> {
+export async function addStopMove(db: DB, accountId: AccountScope, tradeId: string, raw: unknown): Promise<StopMoveResult> {
   const parsed = StopMoveInputSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Enter a time and a price above 0" };
   const trade = await ownTrade(db, accountId, tradeId);
@@ -52,14 +53,14 @@ export async function addStopMove(db: DB, accountId: string, tradeId: string, ra
 }
 
 /** The user-owned move with its trade, if both belong to the account. */
-async function ownUserMove(db: DB, accountId: string, moveId: string) {
+async function ownUserMove(db: DB, accountId: AccountScope, moveId: string) {
   const move = await db.query.stopMoves.findFirst({ where: eq(s.stopMoves.id, moveId) });
   if (!move || move.source !== "user") return null;
   const trade = await ownTrade(db, accountId, move.tradeId);
   return trade ? { move, trade } : null;
 }
 
-export async function updateStopMove(db: DB, accountId: string, moveId: string, raw: unknown): Promise<StopMoveResult> {
+export async function updateStopMove(db: DB, accountId: AccountScope, moveId: string, raw: unknown): Promise<StopMoveResult> {
   const parsed = StopMoveInputSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Enter a time and a price above 0" };
   const own = await ownUserMove(db, accountId, moveId);
@@ -70,7 +71,7 @@ export async function updateStopMove(db: DB, accountId: string, moveId: string, 
   return { ok: true, moves: await listMoves(db, own.trade.id) };
 }
 
-export async function deleteStopMove(db: DB, accountId: string, moveId: string): Promise<StopMoveResult> {
+export async function deleteStopMove(db: DB, accountId: AccountScope, moveId: string): Promise<StopMoveResult> {
   const own = await ownUserMove(db, accountId, moveId);
   if (!own) return { ok: false, error: "Only your own stop moves can be deleted" };
   await db.delete(s.stopMoves).where(eq(s.stopMoves.id, moveId));

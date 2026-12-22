@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/server/db/client";
-import { getActiveAccount } from "@/server/db/queries/settings";
+import { writeAccount, writeScope } from "@/server/db/queries/settings";
 import { createStrategy, saveTradeBasic, type SaveResult } from "@/server/trades/journal";
 import { revertToAuto } from "@/server/protection/apply";
 import { addStopMove, deleteStopMove, updateStopMove, type StopMoveResult } from "@/server/trades/stop-moves";
@@ -15,9 +15,9 @@ import type { Shot } from "@/components/trade-form/screenshots";
 import { getStorage } from "@/server/storage";
 
 export async function saveTradeBasicAction(tradeId: string, input: unknown, base?: unknown): Promise<SaveResult> {
-  const { active } = await getActiveAccount();
-  if (!active) return { ok: false, errors: { form: "No account" } };
-  const res = await saveTradeBasic(getDb(), active.id, String(tradeId), input, base);
+  const acc = await writeAccount(String(tradeId));
+  if (!acc) return { ok: false, errors: { form: "Trade not found" } };
+  const res = await saveTradeBasic(getDb(), acc, String(tradeId), input, base);
   // Refresh lists/stats; the edit page keeps its own client state, so it isn't revalidated here.
   if (res.ok) {
     revalidatePath("/trades");
@@ -32,27 +32,34 @@ export async function createStrategyAction(label: string): Promise<string> {
   return id;
 }
 
-async function accountId() {
-  const { active } = await getActiveAccount();
-  if (!active) throw new Error("No account");
-  return active.id;
+/** The accounts a write may touch: the active one, or every live account in Combined. */
+async function accountScope() {
+  const scope = await writeScope();
+  if (!scope) throw new Error("No account");
+  return scope;
+}
+/** The trade's account: the active one, or (Combined) the trade's own. */
+async function accountFor(tradeId: string) {
+  const acc = await writeAccount(tradeId);
+  if (!acc) throw new Error("Trade not found");
+  return acc;
 }
 
 export async function updateScreenshotCaptionAction(id: string, caption: string | null) {
-  await updateCaption(getDb(), await accountId(), String(id), caption === null ? null : String(caption));
+  await updateCaption(getDb(), await accountScope(), String(id), caption === null ? null : String(caption));
 }
 
 export async function moveScreenshotAction(id: string, direction: "left" | "right") {
-  await moveScreenshot(getDb(), await accountId(), String(id), direction === "left" ? "left" : "right");
+  await moveScreenshot(getDb(), await accountScope(), String(id), direction === "left" ? "left" : "right");
 }
 
 export async function deleteScreenshotAction(id: string) {
-  await deleteScreenshot(getDb(), getStorage(), await accountId(), String(id));
+  await deleteScreenshot(getDb(), getStorage(), await accountScope(), String(id));
 }
 
 export async function revertToAutoAction(tradeId: string, field: "stopLoss" | "takeProfit" | "tpPartials") {
   const f = field === "takeProfit" || field === "tpPartials" ? field : "stopLoss";
-  const res = await revertToAuto(getDb(), await accountId(), String(tradeId), f);
+  const res = await revertToAuto(getDb(), await accountFor(String(tradeId)), String(tradeId), f);
   if (res.ok) {
     revalidatePath("/trades");
     revalidatePath("/dashboard");
@@ -70,21 +77,21 @@ async function afterStopMove(res: StopMoveResult) {
 }
 
 export async function addStopMoveAction(tradeId: string, input: unknown): Promise<StopMoveResult> {
-  const { active } = await getActiveAccount();
-  if (!active) return { ok: false, error: "No account" };
-  return afterStopMove(await addStopMove(getDb(), active.id, String(tradeId), input));
+  const scope = await writeScope();
+  if (!scope) return { ok: false, error: "No account" };
+  return afterStopMove(await addStopMove(getDb(), scope, String(tradeId), input));
 }
 
 export async function updateStopMoveAction(moveId: string, input: unknown): Promise<StopMoveResult> {
-  const { active } = await getActiveAccount();
-  if (!active) return { ok: false, error: "No account" };
-  return afterStopMove(await updateStopMove(getDb(), active.id, String(moveId), input));
+  const scope = await writeScope();
+  if (!scope) return { ok: false, error: "No account" };
+  return afterStopMove(await updateStopMove(getDb(), scope, String(moveId), input));
 }
 
 export async function deleteStopMoveAction(moveId: string): Promise<StopMoveResult> {
-  const { active } = await getActiveAccount();
-  if (!active) return { ok: false, error: "No account" };
-  return afterStopMove(await deleteStopMove(getDb(), active.id, String(moveId)));
+  const scope = await writeScope();
+  if (!scope) return { ok: false, error: "No account" };
+  return afterStopMove(await deleteStopMove(getDb(), scope, String(moveId)));
 }
 
 /** Paste a TradingView snapshot link. The demo never goes online: it stores a generated chart instead. */
@@ -93,7 +100,7 @@ export async function importTradingViewAction(tradeId: string, link: string): Pr
     const demo = getConfig().isDemo
       ? async () => demoChartPng(createRng(1), { entry: 100, stop: 98, target: 104, direction: "long" })
       : undefined;
-    const shot = await importSnapshot(getDb(), getStorage(), { accountId: await accountId(), tradeId: String(tradeId), link: String(link).slice(0, 300) }, demo);
+    const shot = await importSnapshot(getDb(), getStorage(), { accountId: await accountScope(), tradeId: String(tradeId), link: String(link).slice(0, 300) }, demo);
     return { ok: true, shot };
   } catch (e) {
     if (e instanceof ScreenshotError) return { ok: false, error: e.message };

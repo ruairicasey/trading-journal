@@ -6,6 +6,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { DB } from "./db/client";
+import { accountIn, type AccountScope } from "./db/queries/scope";
 import * as s from "./db/schema";
 import type { BlobStorage } from "./storage";
 import { MAX_SCREENSHOTS } from "../lib/journal-options";
@@ -38,20 +39,20 @@ export function sniffImage(b: Uint8Array): { ext: string; mime: string } | null 
   return null;
 }
 
-async function ownedTrade(db: DB, accountId: string, tradeId: string) {
+async function ownedTrade(db: DB, accountId: AccountScope, tradeId: string) {
   const t = await db.query.trades.findFirst({
-    where: and(eq(s.trades.id, tradeId), eq(s.trades.accountId, accountId), isNull(s.trades.deletedAt)),
+    where: and(eq(s.trades.id, tradeId), accountIn(s.trades.accountId, accountId), isNull(s.trades.deletedAt)),
   });
   if (!t) throw new ScreenshotError("Trade not found", 404);
   return t;
 }
 
-async function ownedShot(db: DB, accountId: string, id: string) {
+async function ownedShot(db: DB, accountId: AccountScope, id: string) {
   const row = await db
     .select({ shot: s.screenshots })
     .from(s.screenshots)
     .innerJoin(s.trades, eq(s.trades.id, s.screenshots.tradeId))
-    .where(and(eq(s.screenshots.id, id), eq(s.trades.accountId, accountId)))
+    .where(and(eq(s.screenshots.id, id), accountIn(s.trades.accountId, accountId)))
     .limit(1);
   if (!row[0]) throw new ScreenshotError("Screenshot not found", 404);
   return row[0].shot;
@@ -61,7 +62,7 @@ export async function addScreenshot(
   db: DB,
   storage: BlobStorage,
   input: {
-    accountId: string;
+    accountId: AccountScope;
     tradeId: string;
     bytes: Uint8Array;
     width?: number | null;
@@ -101,7 +102,7 @@ export async function addScreenshot(
   return { id: row.id, url: `/api/files/${key}`, caption: row.caption, width: row.width, height: row.height };
 }
 
-export async function updateCaption(db: DB, accountId: string, id: string, caption: string | null) {
+export async function updateCaption(db: DB, accountId: AccountScope, id: string, caption: string | null) {
   await ownedShot(db, accountId, id);
   await db
     .update(s.screenshots)
@@ -109,7 +110,7 @@ export async function updateCaption(db: DB, accountId: string, id: string, capti
     .where(eq(s.screenshots.id, id));
 }
 
-export async function moveScreenshot(db: DB, accountId: string, id: string, direction: "left" | "right") {
+export async function moveScreenshot(db: DB, accountId: AccountScope, id: string, direction: "left" | "right") {
   const shot = await ownedShot(db, accountId, id);
   const all = await db
     .select()
@@ -127,7 +128,7 @@ export async function moveScreenshot(db: DB, accountId: string, id: string, dire
   });
 }
 
-export async function deleteScreenshot(db: DB, storage: BlobStorage, accountId: string, id: string) {
+export async function deleteScreenshot(db: DB, storage: BlobStorage, accountId: AccountScope, id: string) {
   const shot = await ownedShot(db, accountId, id);
   await storage.delete(shot.storageKey);
   await db.delete(s.screenshots).where(eq(s.screenshots.id, id));

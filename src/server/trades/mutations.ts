@@ -5,25 +5,26 @@
 import { and, desc, eq, gte, inArray, isNull, like, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { DB } from "../db/client";
+import { accountIn, type AccountScope } from "../db/queries/scope";
 import * as s from "../db/schema";
 
 /** Vocab kinds that describe the setup (copied on duplicate). Review kinds (mistakes, checklist ticks) are not. */
 const SETUP_VOCAB_KINDS: s.VocabKind[] = ["confluence", "sl_reason", "tp_reason"];
 
-export async function softDeleteTrade(db: DB, accountId: string, id: string, now = Date.now()) {
+export async function softDeleteTrade(db: DB, accountId: AccountScope, id: string, now = Date.now()) {
   const res = await db
     .update(s.trades)
     .set({ deletedAt: now })
-    .where(and(eq(s.trades.id, id), eq(s.trades.accountId, accountId), isNull(s.trades.deletedAt)))
+    .where(and(eq(s.trades.id, id), accountIn(s.trades.accountId, accountId), isNull(s.trades.deletedAt)))
     .returning({ id: s.trades.id });
   return res.length === 1;
 }
 
-export async function restoreTrade(db: DB, accountId: string, id: string) {
+export async function restoreTrade(db: DB, accountId: AccountScope, id: string) {
   const res = await db
     .update(s.trades)
     .set({ deletedAt: null })
-    .where(and(eq(s.trades.id, id), eq(s.trades.accountId, accountId)))
+    .where(and(eq(s.trades.id, id), accountIn(s.trades.accountId, accountId)))
     .returning({ id: s.trades.id });
   return res.length === 1;
 }
@@ -88,27 +89,27 @@ export async function createNote(db: DB, accountId: string, input: NoteInput) {
   return row.id;
 }
 
-export async function updateNote(db: DB, accountId: string, id: string, input: NoteInput) {
+export async function updateNote(db: DB, accountId: AccountScope, id: string, input: NoteInput) {
   const res = await db
     .update(s.notes)
     .set({ title: input.title?.trim() || null, body: input.body, date: input.date })
-    .where(and(eq(s.notes.id, id), eq(s.notes.accountId, accountId)))
+    .where(and(eq(s.notes.id, id), accountIn(s.notes.accountId, accountId)))
     .returning({ id: s.notes.id });
   return res.length === 1;
 }
 
-export async function deleteNote(db: DB, accountId: string, id: string) {
+export async function deleteNote(db: DB, accountId: AccountScope, id: string) {
   const res = await db
     .delete(s.notes)
-    .where(and(eq(s.notes.id, id), eq(s.notes.accountId, accountId)))
+    .where(and(eq(s.notes.id, id), accountIn(s.notes.accountId, accountId)))
     .returning({ id: s.notes.id });
   return res.length === 1;
 }
 
 /** The weekly reflection note for [start, end): the newest note dated in the week whose title starts "Week of". */
-export async function weeklyNote(db: DB, accountId: string, start: number, end: number) {
+export async function weeklyNote(db: DB, accountId: AccountScope, start: number, end: number) {
   const row = await db.query.notes.findFirst({
-    where: and(eq(s.notes.accountId, accountId), gte(s.notes.date, start), lt(s.notes.date, end), like(s.notes.title, "Week of%")),
+    where: and(accountIn(s.notes.accountId, accountId), gte(s.notes.date, start), lt(s.notes.date, end), like(s.notes.title, "Week of%")),
     orderBy: desc(s.notes.updatedAt),
   });
   return row ? { id: row.id, title: row.title, body: row.body, date: row.date } : null;

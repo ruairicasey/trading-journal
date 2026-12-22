@@ -18,6 +18,8 @@ export type ClosedTrade = {
   funding?: number | null;
   source?: TradeSource;
   walletId?: string | null;
+  /** the trade's account (the Combined view keeps each account's own journal start and returns) */
+  accountId?: string;
   notionalUsd: number | null;
   entryTime: number | null;
   exitTime: number;

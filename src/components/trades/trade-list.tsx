@@ -59,6 +59,7 @@ type BulkProps = {
 
 /**
  * `walletLabels` is passed only when the account has two or more wallets: each row then says which one.
+ * `accountLabels` is passed in the Combined view: each row then says which account it belongs to.
  * `bulk` turns on row checkboxes and the bulk-action bar. The selection survives paging; the page re-keys the
  * list when the filters change, which clears it.
  */
@@ -66,12 +67,14 @@ export function TradeList({
   rows,
   tz,
   walletLabels,
+  accountLabels,
   bulk,
   terms = [],
 }: {
   rows: TradeRow[];
   tz: string;
   walletLabels?: Record<string, string>;
+  accountLabels?: Record<string, string>;
   bulk?: BulkProps;
   /** search terms: each row shows where its text matched */
   terms?: string[];
@@ -168,7 +171,9 @@ export function TradeList({
               row={r}
               tz={tz}
               walletLabel={
-                walletLabels
+                accountLabels
+                  ? (accountLabels[r.accountId] ?? "Other account")
+                  : walletLabels
                   ? r.walletId
                     ? (walletLabels[r.walletId] ?? "Other wallet")
                     : "Manual"

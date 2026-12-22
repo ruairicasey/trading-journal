@@ -8,17 +8,19 @@ import { cn } from "@/lib/utils";
 import { fmtDateTime, fmtPct, fmtPrice, fmtSignedUsd, fmtSize, fmtUsd, pnlClass } from "@/lib/format";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { getActiveScope, getSessions, getSetting } from "@/server/db/queries/settings";
+import { getActiveScope, writeAccount, getSessions, getSetting } from "@/server/db/queries/settings";
 import * as s from "@/server/db/schema";
 import { loadTradeForEdit } from "@/server/trades/journal";
 import { Direction } from "@/components/trades/direction";
 
 export default async function TradePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { active, accounts, wallets } = await getActiveScope();
-  if (!active) notFound();
+  const { accounts, wallets } = await getActiveScope();
+  // the trade's own account (Combined), or the active one (a trade of another account isn't found)
+  const accountId = await writeAccount(id);
+  if (!accountId) notFound();
   const db = getDb();
-  const data = await loadTradeForEdit(db, active.id, id);
+  const data = await loadTradeForEdit(db, accountId, id);
   if (!data) notFound();
   const { trade } = data;
   const [tz, sessions, legs] = await Promise.all([

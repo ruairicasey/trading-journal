@@ -18,7 +18,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Badge } from "@/components/ui/badge";
-import { AccountSwitcher, type AccountOption, type WalletPick } from "./account-switcher";
+import { WalletSwitcher, type AccountOption, type WalletPick } from "./account-switcher";
+import { AccountBoxes } from "./account-boxes";
 import { SearchItem } from "./command-palette";
 import { LogoutButton } from "./logout-button";
 import { Logo } from "./logo";
@@ -54,6 +55,7 @@ export function AppSidebar({
   isDemo = false,
 }: {
   accounts: AccountOption[];
+  /** the active account's id, or "combined" */
   activeId: string | null;
   wallets?: WalletPick[];
   walletId?: string | null;
@@ -114,16 +116,19 @@ export function AppSidebar({
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel className="text-muted-foreground px-2.5 text-xs">Account</SidebarGroupLabel>
-          <SidebarGroupContent>
+          <div className="flex items-center justify-between px-2.5 group-data-[collapsible=icon]:hidden">
+            <SidebarGroupLabel className="text-muted-foreground h-auto px-0 text-xs">Account</SidebarGroupLabel>
+            <Link href="/settings/accounts" className="text-muted-foreground hover:text-ink text-xs" data-testid="manage-accounts">
+              Manage
+            </Link>
+          </div>
+          <SidebarGroupContent className="flex flex-col gap-1.5 pt-1.5">
+            <div className="px-1">
+              <AccountBoxes accounts={accounts} current={activeId} />
+            </div>
             <SidebarMenu>
               <SidebarMenuItem>
-                <AccountSwitcher
-                  accounts={accounts}
-                  activeId={activeId}
-                  wallets={wallets}
-                  walletId={walletId}
-                />
+                <WalletSwitcher wallets={wallets} walletId={walletId} />
               </SidebarMenuItem>
             </SidebarMenu>
             {(isDemo || walletLabel) && (

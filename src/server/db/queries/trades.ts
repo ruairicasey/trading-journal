@@ -1,15 +1,17 @@
 /**
  * Trades list / notes / search queries for the Trades page and ⌘K.
- * Always scoped to one account and always excludes soft-deleted and superseded trades.
+ * Scoped to one account, or several in the Combined view (AccountScope), and always excludes soft-deleted and
+ * superseded trades.
  */
-import { and, asc, desc, eq, gte, isNull, lt, ne, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { BE_MIN_USD, BE_NOTIONAL_FRACTION } from "../../../lib/outcome";
 import { MISSING_KINDS, type MissingKind } from "../../../lib/missing";
 import { dayBoundsLocal, periodRange } from "../../../lib/periods";
 import { PAGE_SIZE, type TradeFilters } from "../../trades/filters";
 import { parseSearch } from "../../../lib/search";
-import { journalFloor, SINCE_START } from "../../../lib/journal-start";
+import { type Floor, journalFloor, SINCE_START } from "../../../lib/journal-start";
+import { accountIn, type AccountScope, type PerAccount, perAccountSql, scopeIds, valueFor } from "./scope";
 import { BE_TRIGGER_R, GAVE_BACK_R } from "../../../lib/breakeven";
 import { STOP_BE_PCT } from "../../../lib/stop-moves";
 import {
@@ -67,15 +69,23 @@ export async function criteriaSince(db: DB, accountId: string): Promise<number |
   return typeof row?.value === "number" ? row.value : null;
 }
 
+/** criteriaSince for a scope: one value for one account, a value per account in Combined. */
+export async function criteriaSinceFor(db: DB, scope: AccountScope): Promise<PerAccount<number | null>> {
+  if (typeof scope === "string") return criteriaSince(db, scope);
+  const ids = scopeIds(scope);
+  const vals = await Promise.all(ids.map((id) => criteriaSince(db, id)));
+  return Object.fromEntries(ids.map((id, i) => [id, vals[i]]));
+}
+
 /** Record that you've started ticking criteria (once; later calls change nothing). */
 export async function markCriteriaStarted(db: Pick<DB, "insert">, accountId: string, now: number) {
   await db.insert(s.settings).values({ key: criteriaSinceKey(accountId), value: now }).onConflictDoNothing();
 }
 
 /** setupTier() in SQL, for the tier filter */
-function tierExpr(since: number | null): SQL {
-  const after =
-    since === null ? sql`0` : sql`(${t.entryTime} is null or ${t.entryTime} >= ${since})`;
+function tierExpr(since: PerAccount<number | null>): SQL {
+  const at = perAccountSql(since, t.accountId);
+  const after = since === null ? sql`0` : sql`(${at} is not null and (${t.entryTime} is null or ${t.entryTime} >= ${at}))`;
   return sql`(case when ${criteriaCountExpr} >= 3 then 'a_plus' when ${criteriaCountExpr} = 2 then 'a'
     when ${criteriaCountExpr} = 1 then 'not_a' when ${after} then 'not_a' else 'unassessed' end)`;
 }
@@ -171,12 +181,12 @@ export function missingCondition(kind: MissingKind): SQL {
 /** Per-kind missing-context counts over closed trades that EXITED in [start, end). */
 export async function missingCounts(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   start: number,
   end: number,
   walletId: string | null = null,
   /** the journal start's floor: trades opened before it don't count (same rule as the stats) */
-  floor: number | null = null,
+  floor: Floor = null,
 ) {
   const cols = Object.fromEntries(
     MISSING_KINDS.map((k) => [
@@ -194,7 +204,7 @@ export async function missingCounts(
         eq(t.status, "closed"),
         gte(t.exitTime, start),
         lt(t.exitTime, end),
-        ...(floor === null ? [] : [gte(t.entryTime, floor)]),
+        ...(floor === null ? [] : [floorCondition(floor, true)]),
       ),
     );
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v ?? 0)])) as Record<
@@ -203,9 +213,19 @@ export async function missingCounts(
   >;
 }
 
-function baseConditions(accountId: string, walletId: string | null = null): SQL[] {
+/**
+ * Opened at or after the floor (per account in Combined). `closedOnly`: every trade must have an entry; otherwise
+ * not-yet-closed trades without an entry stay (planned setups), as on the Trades page.
+ */
+function floorCondition(floor: Floor, closedOnly = false): SQL {
+  const at = typeof floor === "number" ? sql`${floor}` : perAccountSql(floor as PerAccount<number | null>, t.accountId);
+  const after = sql`(${at} is null or ${t.entryTime} >= ${at})`;
+  return closedOnly ? after : or(sql`(${at} is not null and ${t.entryTime} is null and ${t.status} <> 'closed')`, after)!;
+}
+
+function baseConditions(accountId: AccountScope, walletId: string | null = null): SQL[] {
   return [
-    eq(t.accountId, accountId),
+    accountIn(t.accountId, accountId),
     ...(walletId ? [eq(t.walletId, walletId)] : []),
     isNull(t.deletedAt),
     sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,
@@ -218,8 +238,8 @@ function filterConditions(
   f: TradeFilters,
   tz: string,
   now: number,
-  journalStart: number | null = null,
-  since: number | null = null,
+  journalStart: Floor = null,
+  since: PerAccount<number | null> = null,
 ): SQL[] {
   const c: SQL[] = [];
   if (f.tier) c.push(sql`${tierExpr(since)} = ${f.tier}`);
@@ -228,7 +248,7 @@ function filterConditions(
   if (f.inPrep) c.push(f.inPrep === "unmarked" ? sql`${j.inPrep} is null` : eq(j.inPrep, f.inPrep === "yes"));
   const floor = journalFloor(journalStart, f.period ?? SINCE_START);
   // same rule as the stats (fromFloor): opened at or after the floor; only not-yet-closed trades without an entry stay
-  if (floor !== null) c.push(or(and(isNull(t.entryTime), ne(t.status, "closed")), gte(t.entryTime, floor))!);
+  if (floor !== null) c.push(floorCondition(floor));
   if (f.pair) c.push(eq(t.coin, f.pair));
   if (f.dir) c.push(eq(t.direction, f.dir));
   if (f.strategy) c.push(eq(j.strategyId, f.strategy));
@@ -277,12 +297,12 @@ export type TradeRow = Awaited<ReturnType<typeof listTrades>>["rows"][number];
 
 export async function listTrades(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   f: TradeFilters,
-  opts: { tz: string; now?: number; walletId?: string | null; journalStart?: number | null },
+  opts: { tz: string; now?: number; walletId?: string | null; journalStart?: Floor },
 ) {
   const now = opts.now ?? Date.now();
-  const since = await criteriaSince(db, accountId);
+  const since = await criteriaSinceFor(db, accountId);
   const common = [
     ...baseConditions(accountId, opts.walletId ?? null),
     ...filterConditions(f, opts.tz, now, opts.journalStart ?? null, since),
@@ -291,6 +311,7 @@ export async function listTrades(
     db
       .select({
         id: t.id,
+        accountId: t.accountId,
         source: t.source,
         walletId: t.walletId,
         coin: t.coin,
@@ -364,7 +385,7 @@ export async function listTrades(
       ...r,
       thesisMissing: !!thesisMissing,
       tags: r.tags ? r.tags.split(",").sort() : [],
-      tier: setupTier(Number(criteriaCount ?? 0), r.entryTime, since),
+      tier: setupTier(Number(criteriaCount ?? 0), r.entryTime, valueFor(since, r.accountId, null)),
     })),
     total: Number(totalRow[0]?.n ?? 0),
     page,
@@ -381,11 +402,11 @@ export async function listTrades(
 /** Every trade id the filters match (all pages, current tab), newest first, for "select all matching". */
 export async function matchingTradeIds(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   f: TradeFilters,
-  opts: { tz: string; now?: number; walletId?: string | null; limit: number; journalStart?: number | null },
+  opts: { tz: string; now?: number; walletId?: string | null; limit: number; journalStart?: Floor },
 ) {
-  const since = await criteriaSince(db, accountId);
+  const since = await criteriaSinceFor(db, accountId);
   const rows = await db
     .select({ id: t.id })
     .from(t)
@@ -403,9 +424,9 @@ export async function matchingTradeIds(
   return rows.map((r) => r.id);
 }
 
-export async function listNotes(db: DB, accountId: string, f: Pick<TradeFilters, "q" | "page">) {
+export async function listNotes(db: DB, accountId: AccountScope, f: Pick<TradeFilters, "q" | "page">) {
   const n = s.notes;
-  const c: SQL[] = [or(eq(n.accountId, accountId), isNull(n.accountId))!];
+  const c: SQL[] = [or(accountIn(n.accountId, accountId), isNull(n.accountId))!];
   for (const term of parseSearch(f.q)) {
     const p = likePattern(term);
     c.push(or(like(sql`${n.title}`, p), like(sql`${n.body}`, p))!);
@@ -427,12 +448,12 @@ export async function listNotes(db: DB, accountId: string, f: Pick<TradeFilters,
   return { rows, total: Number(total[0]?.n ?? 0), page, pageSize: PAGE_SIZE };
 }
 
-export async function countNotes(db: DB, accountId: string, q?: string) {
+export async function countNotes(db: DB, accountId: AccountScope, q?: string) {
   return (await listNotes(db, accountId, { q, page: 1 })).total;
 }
 
 /** Options for the filter panel, from the account's own data. */
-export async function filterOptions(db: DB, accountId: string, walletId: string | null = null) {
+export async function filterOptions(db: DB, accountId: AccountScope, walletId: string | null = null) {
   const [pairs, strategies] = await Promise.all([
     db
       .selectDistinct({ coin: t.coin, displayPair: t.displayPair })
@@ -451,7 +472,7 @@ export async function filterOptions(db: DB, accountId: string, walletId: string 
 /** ⌘K live results. */
 export async function searchEverything(
   db: DB,
-  accountId: string,
+  accountId: AccountScope,
   q: string,
   opts: { tz: string; walletId?: string | null },
 ) {

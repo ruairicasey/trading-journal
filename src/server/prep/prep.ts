@@ -2,6 +2,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
+import { accountIn, type AccountScope } from "../db/queries/scope";
 import * as s from "../db/schema";
 import {
   bullets,
@@ -217,7 +218,7 @@ export async function prepStatus(db: DB, date: string) {
 }
 
 /** Trades of the account opened in [start, end) (one local day): pair, side, result and whether each was in the prep. */
-export async function tradesOnDay(db: DB, accountId: string, start: number, end: number, walletId: string | null = null) {
+export async function tradesOnDay(db: DB, accountId: AccountScope, start: number, end: number, walletId: string | null = null) {
   const t = s.trades;
   const j = s.tradeJournal;
   const p = s.prepSetups;
@@ -238,7 +239,7 @@ export async function tradesOnDay(db: DB, accountId: string, start: number, end:
     .leftJoin(p, eq(p.id, j.prepSetupId))
     .where(
       and(
-        eq(t.accountId, accountId),
+        accountIn(t.accountId, accountId),
         ...(walletId ? [eq(t.walletId, walletId)] : []),
         isNull(t.deletedAt),
         sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,

@@ -5,12 +5,13 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { TZDate } from "@date-fns/tz";
-import { idCell, toCsv } from "../../lib/csv";
+import { type Cell, idCell, toCsv } from "../../lib/csv";
 import { localDateKey } from "../../lib/periods";
 import { outcomeOf } from "../../lib/outcome";
 import type { DB } from "../db/client";
+import { accountIn, type AccountScope, valueFor } from "../db/queries/scope";
 import * as s from "../db/schema";
-import { criteriaSince, orderTypeExpr, rExpr, stopSetExpr, thesisMissingExpr, twoRExpr } from "../db/queries/trades";
+import { criteriaSinceFor, orderTypeExpr, rExpr, stopSetExpr, thesisMissingExpr, twoRExpr } from "../db/queries/trades";
 import { A_TIER_CRITERIA, A_TIER_LABEL, cleanKeys, ENTRY_APPROACH_LABEL, ORDER_TYPE_LABEL, RULE_BREAK_LABEL, RULE_BREAKS, SETUP_TIER_LABEL, setupTier, TRADE_STYLE_LABEL } from "../../lib/criteria";
 
 const t = s.trades;
@@ -19,10 +20,11 @@ const strategy = alias(s.vocabItems, "strategy");
 
 export type ReportTrade = Awaited<ReturnType<typeof reportTrades>>[number];
 
-export async function reportTrades(db: DB, accountId: string, walletId: string | null) {
+export async function reportTrades(db: DB, accountId: AccountScope, walletId: string | null) {
   const rows = await db
     .select({
       id: t.id,
+      accountId: t.accountId,
       displayPair: t.displayPair,
       coin: t.coin,
       direction: t.direction,
@@ -67,7 +69,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
     .leftJoin(strategy, eq(strategy.id, j.strategyId))
     .where(
       and(
-        eq(t.accountId, accountId),
+        accountIn(t.accountId, accountId),
         ...(walletId ? [eq(t.walletId, walletId)] : []),
         isNull(t.deletedAt),
         sql`coalesce(json_extract(${t.flags}, '$.superseded'), 0) = 0`,
@@ -80,7 +82,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
 
   const tags = new Map<string, string[]>();
   const mistakes = new Map<string, string[]>();
-  const since = await criteriaSince(db, accountId);
+  const since = await criteriaSinceFor(db, accountId);
   const ids = rows.map((r) => r.id);
   for (let i = 0; i < ids.length; i += 400) {
     const chunk = ids.slice(i, i + 400);
@@ -99,7 +101,7 @@ export async function reportTrades(db: DB, accountId: string, walletId: string |
   }
   return rows.map((r) => ({
     ...r,
-    tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, since),
+    tier: setupTier(cleanKeys(A_TIER_CRITERIA, r.aTierCriteria).length, r.entryTime, valueFor(since, r.accountId, null)),
     exitTime: r.exitTime!,
     netPnl: r.netPnl!,
     r: r.r === null ? null : Number(r.r),
@@ -120,8 +122,18 @@ export function localStamp(ts: number | null, tz: string) {
 const round = (x: number | null, dp: number) =>
   x === null || !Number.isFinite(x) ? null : Math.round(x * 10 ** dp) / 10 ** dp;
 
-export function tradesCsv(trades: ReportTrade[], tz: string) {
+/** `accounts` (Combined): account names by id, added as a last "account" column so mixed rows say where they're from. */
+export function tradesCsv(trades: ReportTrade[], tz: string, accounts?: Record<string, string>) {
+  const csv = toCsvRows(trades, tz);
+  if (!accounts) return toCsv(csv.head, csv.rows);
   return toCsv(
+    [...csv.head, "account"],
+    csv.rows.map((r, i) => [...r, accounts[trades[i].accountId] ?? ""]),
+  );
+}
+
+function toCsvRows(trades: ReportTrade[], tz: string) {
+  return pair(
     [
       "trade_id",
       "pair",
@@ -212,6 +224,8 @@ export function tradesCsv(trades: ReportTrade[], tz: string) {
     ]),
   );
 }
+
+const pair = (head: string[], rows: Cell[][]) => ({ head, rows });
 
 export type MonthRow = {
   month: string;

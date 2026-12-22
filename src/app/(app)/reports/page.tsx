@@ -8,7 +8,8 @@ import { ScoresCard } from "@/components/analytics/scores-card";
 import { PrintButton } from "@/components/reports/print-button";
 import { insights } from "@/lib/analytics/insights";
 import { scores } from "@/lib/analytics/scores";
-import { computeRisk } from "@/lib/risk";
+import { computeRisk, computeRiskCombined } from "@/lib/risk";
+import { riskParts } from "@/server/db/queries/combined";
 import { RiskCard } from "@/components/analytics/risk-card";
 import { balanceInputs, closedTrades, riskScope } from "@/server/db/queries/dashboard";
 import { computeKpis } from "@/lib/stats";
@@ -41,19 +42,22 @@ function groupNet(trades: ReportTrade[], key: (t: ReportTrade) => string) {
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { active, wallet, walletId } = await getActiveScope();
-  if (!active)
+  const scope = await getActiveScope();
+  const { active, wallet, walletId, ids, combined } = scope;
+  if (!ids)
     return <EmptyState icon={FileText} title="No account" body="Create an account in Settings first." />;
   const tz = await getSetting("timezone", getConfig().timezone);
   const now = Date.now();
-  const range = reportRange(sp, now, tz, "month", active.journalStart);
+  const range = reportRange(sp, now, tz, "month", scope.journalStart);
   const db = getDb();
-  const [all, richAll, closedAll, bal, limits] = await Promise.all([
-    reportTrades(db, active.id, walletId),
-    analyticsTrades(db, active.id, walletId, { light: true }),
-    closedTrades(db, active.id, walletId),
-    balanceInputs(db, active.id, walletId),
-    riskScope(db, active),
+  // Combined: no single balance or risk rules; returns come from each account's own balance (riskParts)
+  const [all, richAll, closedAll, bal, limits, parts] = await Promise.all([
+    reportTrades(db, ids, walletId),
+    analyticsTrades(db, ids, walletId, { light: true }),
+    closedTrades(db, ids, walletId),
+    combined || !active ? Promise.resolve(null) : balanceInputs(db, active.id, walletId),
+    combined || !active ? Promise.resolve(null) : riskScope(db, active),
+    combined ? riskParts(db, scope.accounts, range.floor, range.start) : Promise.resolve(null),
   ]);
   // the journal start's floor applies to the context trades too (insights, scores, risk)
   const rich = fromFloor(richAll, range.floor);
@@ -66,7 +70,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const dirs = groupNet(trades, (t) => t.direction);
   // pin the export to the moment this page was built, so "7D" or "this week" downloads the trades shown here
   const q = `?${range.qs ? `${range.qs}&` : ""}at=${now}`;
-  const scope = `${active.name}${wallet ? `, ${wallet.label}` : ""}`;
+  const scopeLabel = combined
+    ? `Combined (${scope.accounts.map((a) => a.name).join(" + ")})`
+    : `${scope.name}${wallet ? `, ${wallet.label}` : ""}`;
   const generated = localStamp(now, tz);
 
   return (
@@ -79,7 +85,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             base="/reports"
             defaultPeriod="month"
             showUnit={false}
-            hasStart={active.journalStart !== null}
+            hasStart={scope.hasStart}
           />
           <PrintButton />
         </div>
@@ -106,7 +112,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <header className="flex flex-col gap-1.5">
         <h2 className="text-26 font-medium tracking-[-0.02em]">Trading report, {range.label}</h2>
         <p className="text-muted-foreground text-13" data-testid="report-meta">
-          {scope}, {trades.length} closed trade{trades.length === 1 ? "" : "s"} by exit time, generated{" "}
+          {scopeLabel}, {trades.length} closed trade{trades.length === 1 ? "" : "s"} by exit time, generated{" "}
           {generated} ({tz})
         </p>
       </header>
@@ -138,17 +144,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </section>
 
           <RiskCard
-            m={computeRisk(
-              closed,
-              bal,
-              baseAtFloor(closedAll, range.floor, walletId ? 0 : active.startingBalance),
-              {
-                from: range.start,
-                to: range.end,
-                tz,
-                now,
-              },
-            )}
+            m={
+              parts
+                ? computeRiskCombined(parts, { from: range.start, to: range.end, tz, now })
+                : computeRisk(
+                    closed,
+                    bal,
+                    baseAtFloor(closedAll, range.floor, walletId || !active ? 0 : active.startingBalance),
+                    {
+                      from: range.start,
+                      to: range.end,
+                      tz,
+                      now,
+                    },
+                  )
+            }
             title="Risk-adjusted"
             plain
           />
