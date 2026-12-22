@@ -5,8 +5,19 @@
  */
 import { z } from "zod";
 import type { DB } from "../db/client";
+import { getStorage, type BlobStorage } from "../storage";
 import { prepForPost, readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "./journal";
 import { nudgeQuestions, recordNudge, tradesToNudge } from "./nudge";
+import {
+  addTradeScreenshot,
+  listTradeScreenshots,
+  previewScreenshot,
+  removeTradeScreenshot,
+  type ShotCtx,
+  tradeScreenshots,
+  pruneRemoved,
+  undoScreenshotWrite,
+} from "./screenshots";
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -19,7 +30,13 @@ dollar amounts unless the owner asks for them.
 
 Nudges (a scheduled check in the owner's chat): call list_trades_to_nudge; for each trade it returns, tell the owner
 briefly (pair, direction, when it closed, win/loss and R; no dollar amounts); listing marks them notified. When they
-reply, get_nudge_questions gives the questions in order with their allowed answers; record_nudge skipped or answered.`;
+reply, get_nudge_questions gives the questions in order with their allowed answers; record_nudge skipped or answered.
+
+Chart screenshots: when the owner gives a TradingView snapshot link (tradingview.com/x/…) or wants a chart on a trade,
+ALWAYS call preview_screenshot first and show the owner that image, say which trade it's for, and wait for them to
+confirm it's the right chart. Only after they confirm, call add_trade_screenshot. Never attach without that
+confirmation. Only TradingView snapshot links and the journal's own screenshot links work. undo_last_write takes an
+attached screenshot off again (or puts a removed one back).`;
 
 const str = { type: "string" } as const;
 const strArr = { type: "array", items: { type: "string" } } as const;
@@ -192,10 +209,66 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
+    name: "preview_screenshot",
+    title: "Preview a chart image",
+    description:
+      "Read-only: fetch a TradingView snapshot (tradingview.com/x/… or s3.tradingview.com/snapshots/…) or one of the journal's own screenshot links and return the image, so you can show it to the owner. Nothing is stored. Show it and wait for the owner to confirm before calling add_trade_screenshot.",
+    inputSchema: {
+      type: "object",
+      properties: { image_url: { ...str, description: "https TradingView snapshot link, or a journal screenshot link" } },
+      required: ["image_url"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  {
+    name: "add_trade_screenshot",
+    title: "Attach a chart to a trade",
+    description:
+      "Attach a chart image to the trade's Screenshots (the same place the app's Add screenshots puts them). ONLY call this after showing the image (preview_screenshot) and the owner confirming it. image_url: an https TradingView snapshot link (the PNG is resolved and downloaded on the server) or one of the journal's own screenshot links. Returns the attached image's link and a write_id; undo_last_write takes it off again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trade_id: str,
+        image_url: str,
+        caption: { ...str, description: "optional; TradingView by default for a snapshot" },
+      },
+      required: ["trade_id", "image_url"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  },
+  {
+    name: "list_trade_screenshots",
+    title: "A trade's screenshots",
+    description:
+      "The trade's screenshots in order (screenshot_id, link, caption, source). include_images returns the first 4 images too, so you can look at them.",
+    inputSchema: {
+      type: "object",
+      properties: { trade_id: str, include_images: { type: "boolean", default: false } },
+      required: ["trade_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "remove_trade_screenshot",
+    title: "Remove a screenshot",
+    description:
+      "Take one screenshot off its trade (screenshot_id from list_trade_screenshots or get_trade). Confirm with the owner first. undo_last_write puts it back.",
+    inputSchema: {
+      type: "object",
+      properties: { screenshot_id: str },
+      required: ["screenshot_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
     name: "undo_last_write",
     title: "Undo",
     description:
-      "Undo the most recent journal or prep write made through this connector (or a given write_id). Fields changed again since are left alone.",
+      "Undo the most recent journal, prep or screenshot write made through this connector (or a given write_id). Fields changed again since are left alone; an attached screenshot is taken off, a removed one put back.",
     inputSchema: { type: "object", properties: { write_id: str }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
@@ -208,8 +281,33 @@ const Call = z.object({ name: z.string().max(100), arguments: z.record(z.string(
 const optBool = (v: unknown) => v === true;
 const optStr = (v: unknown) => (typeof v === "string" ? v : undefined);
 
-async function callTool(db: DB, clientId: string, name: string, a: Record<string, unknown>): Promise<unknown> {
+/** A tool result with images (MCP image content) next to its JSON. */
+class WithImages {
+  constructor(
+    readonly info: unknown,
+    readonly images: { data: string; mimeType: string }[],
+  ) {}
+}
+
+async function callTool(db: DB, clientId: string, name: string, a: Record<string, unknown>, ctx: () => ShotCtx): Promise<unknown> {
+  const id64 = (v: unknown, what: string) => {
+    const x = optStr(v);
+    if (!x || x.length > 64) throw new ToolError(`${what} is required`);
+    return x;
+  };
   switch (name) {
+    case "preview_screenshot": {
+      const p = await previewScreenshot(db, optStr(a.image_url) ?? "", ctx());
+      return new WithImages(p.info, p.image ? [p.image] : []);
+    }
+    case "add_trade_screenshot":
+      return addTradeScreenshot(db, clientId, id64(a.trade_id, "trade_id"), optStr(a.image_url) ?? "", optStr(a.caption)?.slice(0, 300), ctx());
+    case "list_trade_screenshots": {
+      const r = await listTradeScreenshots(db, id64(a.trade_id, "trade_id"), optBool(a.include_images), ctx());
+      return new WithImages(r.info, r.images);
+    }
+    case "remove_trade_screenshot":
+      return removeTradeScreenshot(db, clientId, id64(a.screenshot_id, "screenshot_id"), ctx());
     case "list_trades_to_journal": {
       const limit = Math.min(25, Math.max(1, Number.isInteger(a.limit) ? (a.limit as number) : 10));
       return tradesToJournal(db, { limit, includeAmounts: optBool(a.include_amounts) });
@@ -217,7 +315,7 @@ async function callTool(db: DB, clientId: string, name: string, a: Record<string
     case "get_trade": {
       const id = optStr(a.trade_id);
       if (!id || id.length > 64) throw new ToolError("trade_id is required");
-      return readTrade(db, id, optBool(a.include_amounts));
+      return { ...(await readTrade(db, id, optBool(a.include_amounts))), screenshots: await tradeScreenshots(db, id, ctx()) };
     }
     case "update_trade_journal": {
       const id = optStr(a.trade_id);
@@ -245,14 +343,23 @@ async function callTool(db: DB, clientId: string, name: string, a: Record<string
       return recordNudge(db, id, optStr(a.state) ?? "");
     }
     case "undo_last_write":
-      return undoWrite(db, clientId, optStr(a.write_id));
+      return undoWrite(db, clientId, optStr(a.write_id), Date.now(), (w) => undoScreenshotWrite(db, w, ctx().storage)).finally(
+        () => pruneRemoved(db, ctx().storage).catch(() => {}),
+      );
     default:
       throw new ToolError(`Unknown tool`);
   }
 }
 
 /** One JSON-RPC message → its response (null for a notification). */
-export async function handleRpc(db: DB, clientId: string, msg: unknown): Promise<Json | null> {
+export async function handleRpc(
+  db: DB,
+  clientId: string,
+  msg: unknown,
+  /** this journal's origin (for screenshot links) and file storage; defaults: the configured storage, a relative origin */
+  opts: { origin?: string; storage?: BlobStorage; fetchSnapshot?: (id: string) => Promise<Uint8Array> } = {},
+): Promise<Json | null> {
+  const ctx = (): ShotCtx => ({ storage: opts.storage ?? getStorage(), origin: opts.origin ?? "http://localhost", fetchSnapshot: opts.fetchSnapshot });
   const m = msg as RpcRequest;
   if (!m || typeof m !== "object" || m.jsonrpc !== "2.0" || typeof m.method !== "string")
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
@@ -278,8 +385,15 @@ export async function handleRpc(db: DB, clientId: string, msg: unknown): Promise
       const c = Call.safeParse(m.params);
       if (!c.success) return fail(-32602, "Invalid params");
       try {
-        const result = await callTool(db, clientId, c.data.name, c.data.arguments ?? {});
+        const result = await callTool(db, clientId, c.data.name, c.data.arguments ?? {}, ctx);
         console.info(`mcp tool=${c.data.name} ok`);
+        if (result instanceof WithImages)
+          return ok({
+            content: [
+              { type: "text", text: JSON.stringify(result.info, null, 1) },
+              ...result.images.map((im) => ({ type: "image", data: im.data, mimeType: im.mimeType })),
+            ],
+          });
         return ok({ content: [{ type: "text", text: JSON.stringify(result, null, 1) }] });
       } catch (e) {
         // input problems go back to Claude so it can ask again; anything else is a generic failure

@@ -53,7 +53,8 @@ export default async function ClaudeSettingsPage() {
     getSetting("timezone", getConfig().timezone),
     nudgeStatus(db),
   ]);
-  const tradeIds = writes.filter((w) => w.kind === "trade").map((w) => w.target);
+  const tradeOf = (w: (typeof writes)[number]) => (w.kind === "screenshot" ? String(w.after.tradeId ?? "") : w.target);
+  const tradeIds = writes.filter((w) => w.kind !== "prep").map(tradeOf).filter(Boolean);
   const pairs = new Map(
     tradeIds.length
       ? (await db.select({ id: s.trades.id, pair: s.trades.displayPair }).from(s.trades).where(inArray(s.trades.id, tradeIds))).map((r) => [r.id, r.pair])
@@ -71,9 +72,17 @@ export default async function ClaudeSettingsPage() {
       writes={writes.map((w) => ({
         id: w.id,
         at: w.at,
-        what: w.kind === "trade" ? `${pairs.get(w.target) ?? "Trade"} journal` : `Prep ${w.target}`,
-        href: w.kind === "trade" ? `/trades/${w.target}` : `/prep?date=${w.target}`,
-        fields: [...new Set(Object.keys(w.after).filter((k) => k !== "setupOrder").map((k) => FIELD[k] ?? k))],
+        what:
+          w.kind === "trade"
+            ? `${pairs.get(w.target) ?? "Trade"} journal`
+            : w.kind === "screenshot"
+              ? `${pairs.get(tradeOf(w)) ?? "Trade"} screenshot`
+              : `Prep ${w.target}`,
+        href: w.kind === "prep" ? `/prep?date=${w.target}` : `/trades/${tradeOf(w)}`,
+        fields:
+          w.kind === "screenshot"
+            ? [w.after.removed === true ? "removed" : "attached"]
+            : [...new Set(Object.keys(w.after).filter((k) => k !== "setupOrder").map((k) => FIELD[k] ?? k))],
         undone: w.undoneAt !== null,
       }))}
     />

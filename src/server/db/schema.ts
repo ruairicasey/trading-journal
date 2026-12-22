@@ -819,8 +819,8 @@ export const mcpWrites = sqliteTable(
     at: integer("at").notNull(),
     clientId: text("client_id"),
     tool: text("tool").notNull(),
-    /** "trade" (target = trade id) or "prep" (target = date) */
-    kind: text("kind", { enum: ["trade", "prep"] }).notNull(),
+    /** "trade" (target = trade id), "prep" (target = date) or "screenshot" (target = screenshot id) */
+    kind: text("kind", { enum: ["trade", "prep", "screenshot"] }).notNull(),
     target: text("target").notNull(),
     before: text("before", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
     after: text("after", { mode: "json" }).$type<Record<string, unknown>>().notNull(),

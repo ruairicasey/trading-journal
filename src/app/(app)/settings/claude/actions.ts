@@ -1,5 +1,7 @@
 "use server";
 
+import { undoScreenshotWrite } from "@/server/mcp/screenshots";
+import { getStorage } from "@/server/storage";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/server/db/client";
@@ -17,7 +19,8 @@ export async function disconnectClaudeAction(clientId: string) {
 export async function undoClaudeWriteAction(writeId: string): Promise<{ ok: true; restored: string[]; leftAlone: string[] } | { ok: false; error: string }> {
   const id = z.string().min(1).max(64).parse(writeId);
   try {
-    const r = await undoWrite(getDb(), null, id);
+    const db = getDb();
+    const r = await undoWrite(db, null, id, Date.now(), (w) => undoScreenshotWrite(db, w, getStorage()));
     revalidatePath("/settings/claude");
     return { ok: true, restored: r.restored, leftAlone: r.left_alone };
   } catch (e) {

@@ -29,6 +29,20 @@ made (with Undo).
 | `list_trades_to_nudge` | Cheap: new closed trades that need journaling and haven't been nudged about, with counts notified and skipped. Returning a trade marks it notified (`mark_notified: false` to just look). The first call stores the cut-off (`nudge_since`); only trades closed after it are ever included. Pair, direction, close time, win/loss/breakeven, R and what's missing; no $ amounts, prices, balances or account names. |
 | `get_nudge_questions` | Read-only: one trade's unanswered questions in order (trade type, reacting or predicting, in the prep, which setup, A Tier Criteria, the Generational thesis), each with its field, kind of answer and allowed options. The setup options are your own prep wording, so they can include a level. |
 | `record_nudge` | Marks a trade skipped or answered, forward only (table `trade_nudges`, apart from the journal), so it isn't nudged twice. Only for trades since the cut-off. |
+| `preview_screenshot` | Read-only: fetches a TradingView snapshot (or one of the journal's own screenshot links) and returns the image for Claude to show you. Nothing is stored. |
+| `add_trade_screenshot` | Attaches the image to the trade's Screenshots (same storage as the app's uploads), only after you've confirmed the preview. Returns its link; undoable. |
+| `list_trade_screenshots` | A trade's screenshots in order (link, caption, source); `include_images` returns the first 4 images too. |
+| `remove_trade_screenshot` | Takes one screenshot off its trade. The file is kept for 90 days (then deleted by the hourly sync) so `undo_last_write` can put it back. |
+
+`get_trade` also lists the trade's screenshots.
+
+## Chart screenshots
+
+Claude always shows the image (`preview_screenshot`) and waits for your OK before attaching it. The server fetches only
+TradingView's snapshot images (a `tradingview.com/x/…` page or an `s3.tradingview.com/snapshots/…` image, rebuilt from
+the snapshot id, no redirects, 4 MB at most) and this journal's own `/api/files/screenshots/…` links; the bytes must be a
+PNG, JPEG, WebP or GIF. A journal link works only for a screenshot that's on a live trade. An image over 2.5 MB is
+attached but not shown in chat (one reply can't carry it); open its link instead. Links Claude returns are the journal's own and open only when you're signed in.
 
 ## Nudges
 

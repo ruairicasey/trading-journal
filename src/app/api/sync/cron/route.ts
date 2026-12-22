@@ -14,6 +14,8 @@ import { lighterDeps } from "@/server/lighter/sync";
 import { syncAll } from "@/server/hyperliquid/sync";
 import { cronOutcome } from "@/server/sync/runs";
 import { syncCtrader } from "@/server/ctrader/sync";
+import { pruneRemoved } from "@/server/mcp/screenshots";
+import { getStorage } from "@/server/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +43,8 @@ async function handle(req: Request) {
     elapsed < 230_000 ? await syncCtrader(getDb(), { cfg: cfg.ctrader, budgetMs: 260_000 - elapsed }) : null;
   // a cTrader problem (e.g. it needs reconnecting) shows on its settings page; it doesn't fail the Hyperliquid cron
   // likewise Lighter, whose token can expire: the wallet card and the sync warnings show it
+  // screenshot files the connector kept for undo, once past the 90-day log (nothing else touches them)
+  await pruneRemoved(getDb(), getStorage()).catch((e) => console.error("screenshot prune failed:", e instanceof Error ? e.message : e));
   const { status, lighterOk } = cronOutcome(out.results);
   const ctOk = !ct || !ct.results.some((r) => r.status === "error");
   return NextResponse.json(

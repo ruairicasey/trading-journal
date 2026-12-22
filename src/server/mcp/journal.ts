@@ -8,7 +8,7 @@
  *  - Every write is logged in mcp_writes with each changed field's value before and after, so it can be undone.
  * Values are given as the labels you see in the app (criteria, trade types, emotions, mistakes…) or their keys.
  */
-import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db/client";
 import * as s from "../db/schema";
@@ -69,7 +69,7 @@ import {
 
 export class ToolError extends Error {}
 
-const RETENTION_MS = 90 * 24 * 60 * 60_000;
+export const RETENTION_MS = 90 * 24 * 60 * 60_000;
 
 export async function timezone(db: DB) {
   const row = await db.query.settings.findFirst({ where: eq(s.settings.key, "timezone") });
@@ -404,7 +404,8 @@ async function logWrite(
     .insert(s.mcpWrites)
     .values({ ...w, before: w.before as Record<string, unknown>, after: w.after as Record<string, unknown>, at: now })
     .returning({ id: s.mcpWrites.id });
-  await db.delete(s.mcpWrites).where(lt(s.mcpWrites.at, now - RETENTION_MS));
+  // screenshot writes are trimmed by src/server/mcp/screenshots.ts, which deletes their kept files first
+  await db.delete(s.mcpWrites).where(and(lt(s.mcpWrites.at, now - RETENTION_MS), ne(s.mcpWrites.kind, "screenshot")));
   return row.id;
 }
 
@@ -727,7 +728,14 @@ function placeInto(live: string[], order: string[]) {
 // ─── undo ───────────────────────────────────────────────────────────────────────────
 
 /** Undo one logged write (the latest not undone, or a given one). A field changed again since is left alone. */
-export async function undoWrite(db: DB, clientId: string | null, writeId: string | undefined, now = Date.now()) {
+export async function undoWrite(
+  db: DB,
+  clientId: string | null,
+  writeId: string | undefined,
+  now = Date.now(),
+  /** screenshot writes (src/server/mcp/screenshots.ts undoScreenshotWrite, which needs storage) */
+  undoShot?: (w: typeof s.mcpWrites.$inferSelect) => Promise<{ restored: string[]; skipped: string[] }>,
+) {
   const w = writeId
     ? await db.query.mcpWrites.findFirst({ where: eq(s.mcpWrites.id, writeId) })
     : (
@@ -742,7 +750,12 @@ export async function undoWrite(db: DB, clientId: string | null, writeId: string
   if (w.undoneAt) throw new ToolError("That write was already undone");
   const restored: string[] = [];
   const skipped: string[] = [];
-  if (w.kind === "trade") {
+  if (w.kind === "screenshot") {
+    if (!undoShot) throw new ToolError("Can't undo that here");
+    const r = await undoShot(w);
+    restored.push(...r.restored);
+    skipped.push(...r.skipped);
+  } else if (w.kind === "trade") {
     const tr = await db.query.trades.findFirst({ where: eq(t.id, w.target) });
     if (!tr) throw new ToolError("Trade not found");
     const keys = Object.keys(w.after) as (Col | "mistakes")[];

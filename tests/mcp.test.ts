@@ -17,6 +17,11 @@ import {
 } from "@/server/mcp/oauth";
 import { readPrep, readTrade, ToolError, tradesToJournal, undoWrite, updatePrep, updateTrade } from "@/server/mcp/journal";
 import { handleRpc, TOOLS } from "@/server/mcp/server";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { LocalStorage } from "@/server/storage/local";
+import { addTradeScreenshot, listTradeScreenshots, previewScreenshot, removeTradeScreenshot, resolveSource, undoScreenshotWrite } from "@/server/mcp/screenshots";
 import { NUDGE_SINCE_KEY, nudgeQuestions, nudgeSince, recordNudge, tradesToNudge } from "@/server/mcp/nudge";
 import { decideAccess } from "@/server/auth/access";
 import { DEMO_WALLET, resetTids, sim } from "./fixtures/fills";
@@ -448,5 +453,170 @@ describe("nudges", () => {
     expect((await call("get_nudge_questions", { trade_id: b })).result.isError).toBeUndefined();
     expect((await call("record_nudge", { trade_id: b, state: "notified" })).result.isError).toBeUndefined();
     expect((await call("record_nudge", { trade_id: a, state: "notified" })).result).toMatchObject({ isError: true });
+  });
+});
+
+describe("screenshots through the connector", () => {
+  const ORIGIN = "https://journal.example";
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tj-mcp-shots-"));
+  const storage = new LocalStorage(root);
+  // a tiny PNG: signature + IHDR saying 640 × 360
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0x80, 0, 0, 1, 0x68, 8, 2, 0, 0, 0]);
+  const fetched: string[] = [];
+  const ctx = { storage, origin: ORIGIN, fetchSnapshot: async (id: string) => (fetched.push(id), PNG) };
+  const TV = "https://www.tradingview.com/x/AbCd1234/";
+  let a: string;
+
+  beforeEach(async () => {
+    resetTids();
+    fetched.length = 0;
+    const db = getDb();
+    for (const t of [s.screenshots, s.tradeNudges, s.mcpWrites, s.tradeVocab, s.tradeJournal, s.tradeFills, s.trades, s.fills, s.wallets]) await db.delete(t);
+    const accountId = (await db.select().from(s.accounts))[0].id;
+    const [{ id: walletId }] = await db.insert(s.wallets).values({ accountId, address: DEMO_WALLET }).returning({ id: s.wallets.id });
+    await insertFills(db, walletId, sim("BTC").buy("0.5", 60000, 0).sell("0.5", 61000, 30).fills);
+    await rebuildTrades(db, { walletId, accountId });
+    a = (await db.select().from(s.trades))[0].id;
+  });
+
+  test("only TradingView snapshots and this journal's own screenshot links are accepted", () => {
+    expect(resolveSource(TV, ORIGIN)).toEqual({ kind: "tradingview", id: "AbCd1234" });
+    expect(resolveSource("https://s3.tradingview.com/snapshots/a/AbCd1234.png", ORIGIN)).toEqual({ kind: "tradingview", id: "AbCd1234" });
+    expect(resolveSource(`${ORIGIN}/api/files/screenshots/t1/x.png`, ORIGIN)).toEqual({ kind: "journal", key: "screenshots/t1/x.png" });
+    for (const bad of [
+      "http://www.tradingview.com/x/AbCd1234/", // not https
+      "https://evil.example/x.png",
+      "https://s3.tradingview.com/other/a/AbCd1234.png",
+      "https://other.example/api/files/screenshots/t1/x.png", // someone else's journal
+      `${ORIGIN}/api/files/../etc/passwd.png`,
+      `${ORIGIN}/api/files/screenshots/t1/x.svg`,
+      `${ORIGIN}/api/files/exports/x.png`,
+      "file:///etc/passwd",
+      "",
+    ])
+      expect(() => resolveSource(bad, ORIGIN), bad).toThrow(ToolError);
+  });
+
+  test("preview returns the image and stores nothing", async () => {
+    const p = await previewScreenshot(getDb(), TV, ctx);
+    expect(p.image).toEqual({ data: Buffer.from(PNG).toString("base64"), mimeType: "image/png" });
+    expect(p.info).toMatchObject({ source: TV, width: 640, height: 360 });
+    expect(await getDb().select().from(s.screenshots)).toHaveLength(0);
+    expect(await getDb().select().from(s.mcpWrites)).toHaveLength(0);
+  });
+
+  test("attach stores it like an upload, shows in get_trade and the list, and undo takes it off with its file", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T);
+    expect(fetched).toEqual(["AbCd1234"]);
+    expect(r).toMatchObject({ trade_id: a, caption: "TradingView", url: expect.stringMatching(new RegExp(`^${ORIGIN}/api/files/screenshots/${a}/`)) });
+    const key = r.url.slice(`${ORIGIN}/api/files/`.length);
+    expect((await storage.get(key))?.body).toEqual(PNG);
+    const [row] = await db.select().from(s.screenshots);
+    expect(row).toMatchObject({ tradeId: a, width: 640, height: 360, sourceUrl: TV });
+    const [w] = await db.select().from(s.mcpWrites);
+    expect(w).toMatchObject({ kind: "screenshot", tool: "add_trade_screenshot", target: r.screenshot_id, clientId: "c1" });
+
+    const list = await listTradeScreenshots(db, a, true, ctx);
+    expect(list.info.screenshots.map((x) => x.screenshot_id)).toEqual([r.screenshot_id]);
+    expect(list.images).toHaveLength(1);
+    const call = (await handleRpc(db, "c1", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_trade", arguments: { trade_id: a } } }, { origin: ORIGIN, storage })) as {
+      result: { content: { text: string }[] };
+    };
+    expect(JSON.parse(call.result.content[0].text).screenshots).toEqual([expect.objectContaining({ screenshot_id: r.screenshot_id, url: r.url })]);
+
+    const u = await undoWrite(db, "c1", undefined, T + 1, (x) => undoScreenshotWrite(db, x, storage));
+    expect(u.restored).toEqual(["screenshot"]);
+    expect(await db.select().from(s.screenshots)).toHaveLength(0);
+    expect(await storage.get(key)).toBeNull();
+  });
+
+  test("remove keeps the file so undo can put it back exactly", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, "4h reclaim", ctx, T);
+    const key = r.url.slice(`${ORIGIN}/api/files/`.length);
+    const before = (await db.select().from(s.screenshots))[0];
+    await removeTradeScreenshot(db, "c1", r.screenshot_id, ctx, T + 1);
+    expect(await db.select().from(s.screenshots)).toHaveLength(0);
+    expect(await storage.get(key)).not.toBeNull();
+    await undoWrite(db, "c1", undefined, T + 2, (x) => undoScreenshotWrite(db, x, storage));
+    expect((await db.select().from(s.screenshots))[0]).toEqual(before);
+  });
+
+  test("a journal link copies that image onto another trade; bad images and unknown trades are refused", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T);
+    const copy = await addTradeScreenshot(db, "c1", a, r.url, "copy", ctx, T + 1);
+    expect(copy.url).not.toBe(r.url);
+    await expect(addTradeScreenshot(db, "c1", "nope", TV, undefined, ctx)).rejects.toThrow("Trade not found");
+    const html = { ...ctx, fetchSnapshot: async () => new TextEncoder().encode("<html>not an image</html>") };
+    await expect(addTradeScreenshot(db, "c1", a, TV, undefined, html)).rejects.toThrow(/PNG, JPEG/);
+    await expect(removeTradeScreenshot(db, "c1", "nope", ctx)).rejects.toThrow("Screenshot not found");
+  });
+
+  test("journal links work only for screenshots on live trades; a removed one can't be copied back", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T);
+    await removeTradeScreenshot(db, "c1", r.screenshot_id, ctx, T + 1);
+    await expect(previewScreenshot(db, r.url, ctx)).rejects.toThrow("doesn't exist");
+    await expect(addTradeScreenshot(db, "c1", a, r.url, undefined, ctx)).rejects.toThrow("doesn't exist");
+    const r2 = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T + 2);
+    await db.update(s.trades).set({ deletedAt: T }).where(eq(s.trades.id, a));
+    await expect(previewScreenshot(db, r2.url, ctx)).rejects.toThrow("doesn't exist");
+    await db.update(s.trades).set({ deletedAt: null }).where(eq(s.trades.id, a));
+    expect(() => resolveSource(`${ORIGIN}/api/files/screenshots/%E0/x.png`, ORIGIN)).toThrow(ToolError);
+  });
+
+  test("an image too big for one reply is attached but not sent back; undo of a removed trade's shot is done with", async () => {
+    const db = getDb();
+    const big = new Uint8Array(3_000_000);
+    big.set(PNG);
+    const bigCtx = { ...ctx, fetchSnapshot: async () => big };
+    const p = await previewScreenshot(db, TV, bigCtx);
+    expect(p.image).toBeNull();
+    expect(p.info).toHaveProperty("not_shown");
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, bigCtx, T);
+    const list = await listTradeScreenshots(db, a, true, ctx);
+    expect(list.images).toHaveLength(0);
+    expect(list.info.not_shown?.ids).toEqual([r.screenshot_id]);
+    // removed, then its trade deleted: undo can't put it back, marks it done, and older undos are reachable
+    await removeTradeScreenshot(db, "c1", r.screenshot_id, ctx, T + 1);
+    await db.update(s.trades).set({ deletedAt: T }).where(eq(s.trades.id, a));
+    const u = await undoWrite(db, "c1", undefined, T + 2, (x) => undoScreenshotWrite(db, x, storage));
+    expect(u).toMatchObject({ restored: [], left_alone: ["screenshot"] });
+    const next = await undoWrite(db, "c1", undefined, T + 3, (x) => undoScreenshotWrite(db, x, storage));
+    expect(next.tool).toBe("add_trade_screenshot");
+    await db.update(s.trades).set({ deletedAt: null }).where(eq(s.trades.id, a));
+  });
+
+  test("undo of an attach leaves it if you changed its caption since", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T);
+    await db.update(s.screenshots).set({ caption: "typed in the app" }).where(eq(s.screenshots.id, r.screenshot_id));
+    const u = await undoWrite(db, "c1", undefined, T + 1, (x) => undoScreenshotWrite(db, x, storage));
+    expect(u.left_alone).toEqual(["screenshot"]);
+    expect(await db.select().from(s.screenshots)).toHaveLength(1);
+  });
+
+  test("a remove past the 90-day log has its kept file deleted", async () => {
+    const db = getDb();
+    const r = await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T);
+    const key = r.url.slice(`${ORIGIN}/api/files/`.length);
+    await removeTradeScreenshot(db, "c1", r.screenshot_id, ctx, T);
+    await addTradeScreenshot(db, "c1", a, TV, undefined, ctx, T + 91 * 86_400_000);
+    expect(await storage.get(key)).toBeNull();
+    expect((await db.select().from(s.mcpWrites)).map((w) => w.tool)).toEqual(["add_trade_screenshot"]);
+  });
+
+  test("preview and list return MCP image content", async () => {
+    const db = getDb();
+    const res = (await handleRpc(
+      db,
+      "c1",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "preview_screenshot", arguments: { image_url: TV } } },
+      { origin: ORIGIN, storage, fetchSnapshot: ctx.fetchSnapshot },
+    )) as { result: { content: { type: string; mimeType?: string }[] } };
+    expect(res.result.content.map((c) => c.type)).toEqual(["text", "image"]);
+    expect(res.result.content[1].mimeType).toBe("image/png");
   });
 });

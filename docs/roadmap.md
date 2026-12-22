@@ -204,3 +204,11 @@ stop distance checks, anything for on-chain trades.
   average each account's own daily % return with equal weight, so a large prop balance never swamps a small personal
   one. Risk rules and monthly goals stay per account (hidden in Combined). Writes from Combined go to the trade's own
   account; a new note goes to the first account; Add trade asks which account.
+
+- ~~Chart screenshots through the connector~~ **done**: `preview_screenshot`, `add_trade_screenshot`,
+  `list_trade_screenshots`, `remove_trade_screenshot`; `get_trade` lists screenshots. Claude shows the image and waits for
+  your OK before attaching. Only TradingView snapshots and the journal's own screenshot links; every attach or remove is
+  logged and undoable (Settings → Claude).
+
+- **Idea (not planned yet): link copies of the same trade.** A trade taken on Main and copied on FTMO is two records
+  today, so each needs its own review. Linking the copies would let one review fill both.

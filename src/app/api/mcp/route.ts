@@ -35,12 +35,12 @@ export async function POST(req: Request) {
     // one at a time: two writes to one trade must see each other (and undo must find the latest)
     const out = [];
     for (const m of body) {
-      const r = await handleRpc(db, clientId, m);
+      const r = await handleRpc(db, clientId, m, { origin: originOf(req) });
       if (r !== null) out.push(r);
     }
     return out.length ? NextResponse.json(out, { headers: noStore }) : new NextResponse(null, { status: 202, headers: noStore });
   }
-  const res = await handleRpc(db, clientId, body);
+  const res = await handleRpc(db, clientId, body, { origin: originOf(req) });
   return res === null ? new NextResponse(null, { status: 202, headers: noStore }) : NextResponse.json(res, { headers: noStore });
 }
 
