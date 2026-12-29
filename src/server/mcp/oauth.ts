@@ -1,7 +1,7 @@
 /**
  * OAuth 2.1 for the Claude connector (remote MCP). Owner-only: the consent screen sits behind the journal's own login,
  * so only someone with the journal password can approve a client. Public clients (no secret) with PKCE (S256), dynamic
- * client registration limited to Claude's redirect URIs, short-lived access tokens and rotating refresh tokens. Only the
+ * client registration limited to Claude's and Grok's redirect URIs, short-lived access tokens and rotating refresh tokens. Only the
  * SHA-256 of a code or token is stored; nothing secret is ever logged or returned in an error.
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -11,8 +11,18 @@ import type { DB } from "../db/client";
 import * as s from "../db/schema";
 import { readAuthEnv } from "../auth/env";
 
-/** Claude's OAuth callbacks (claude.ai and claude.com). Nothing else can receive a code. */
-export const ALLOWED_REDIRECTS = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
+/**
+ * OAuth callbacks that may receive a code: Claude's (claude.ai and claude.com) and Grok's custom connectors (grok.com
+ * and xAI's console, with and without the trailing slash). Nothing else can receive a code.
+ */
+export const ALLOWED_REDIRECTS = [
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+  "https://grok.com/connectors-oauth-exchange-code",
+  "https://console.x.ai/connectors-oauth-exchange-code/",
+  "https://console.x.ai/connectors-oauth-exchange-code",
+];
 export const ACCESS_TTL_MS = 60 * 60_000;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000;
 export const CODE_TTL_MS = 5 * 60_000;

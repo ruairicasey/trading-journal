@@ -63,7 +63,7 @@ Settings → Claude shows when nudges started and how many were told about, skip
 ## Safety
 
 - **Owner only.** OAuth 2.1 with PKCE. The consent screen sits behind the journal login, so only someone with the
-  journal password can connect a client. Codes and redirects only go to Claude's callback addresses.
+  journal password can connect a client. Codes and redirects only go to Claude's callback addresses, or Grok's (`grok.com` / `console.x.ai` `/connectors-oauth-exchange-code/`), so the same connector can also be added in Grok (grok.com/connectors → New Connector → Custom).
 - **Tokens.** Access tokens last an hour and refresh tokens 30 days, replaced on each use. A reused refresh token or
   code disconnects that client. Only a SHA-256 of each token is stored.
 - **What it can write.** Only the journal fields above, and only the ones in the request, when they change. Prices,
