@@ -44,7 +44,8 @@ test.describe("Manual trade entry (demo data)", () => {
     await expect(page.getByText("+$98.00").first()).toBeVisible();
 
     // and it is listed under Closed
-    await page.goto("/trades?tab=closed&period=all&pair=SOL");
+    // that day only: newer demo trades (made relative to today) would push it off the first page
+    await page.goto("/trades?tab=closed&period=all&pair=SOL&from=2026-11-10&to=2026-11-10");
     await expect(page.getByTestId("trade-row").filter({ hasText: "+$98.00" })).toHaveCount(1);
   });
 
